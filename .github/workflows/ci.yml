@@ -162,11 +162,16 @@ jobs:
 
   # The version lives in version/version.go. main builds are <version>-dev.<sha>
   # (<version>.<sha> when the file already says -dev); a vX.Y.Z tag must match
-  # the file (bump the file first, then tag).
+  # the file (bump the file first, then tag). A tag is built once: when its
+  # GitHub release is published, the run fails before anything is pushed;
+  # delete the release to redo it (docs/development.md). A draft is not
+  # seen: the read-only token cannot list drafts.
   version:
     if: github.event_name == 'push' && github.repository == 'vasops/vulnwatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    permissions:
+      contents: read
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
@@ -189,6 +194,21 @@ jobs:
           fi
           echo "version: $VERSION"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+      # "release not found" is the only answer that lets a tag build go on;
+      # any other failure of gh (network, token) stops it too.
+      - name: The release does not exist yet
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if OUT=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" 2>&1); then
+            echo "::error::the release $GITHUB_REF_NAME already exists; delete it first to rebuild this tag, or tag a new version"
+            exit 1
+          fi
+          case "$OUT" in
+            *"release not found"*) echo "no release $GITHUB_REF_NAME yet" ;;
+            *) echo "$OUT"; echo "::error::cannot tell whether the release $GITHUB_REF_NAME exists"; exit 1 ;;
+          esac
 
   # CLI binaries for laptops (<version>-dev.<sha> on main, vX.Y.Z on tags).
   binaries:
@@ -227,9 +247,13 @@ jobs:
   # ---------------------------------------------------------------------------
   # Container image, ghcr.io/vasops/vulnwatch.
   #
-  # main:  built and handed to scan-image as an artifact, never pushed
-  # vX.Y.Z tags: pushed as X.Y.Z (what the chart's appVersion points to) and
-  # vX.Y.Z; no latest, deployments pin a version or digest
+  # image:      build, run (version and an offline config check), save as a file
+  # scan-image: scans that file, on main and on tags
+  # push-image: vX.Y.Z tags only, once the scan has passed: loads the very
+  #             file that was scanned and pushes it as X.Y.Z (what the chart's
+  #             appVersion points to) and vX.Y.Z; no latest, deployments pin a
+  #             version or digest
+  # main builds are never pushed.
   #
   # Built only after every lint, test and security job has passed.
   # ---------------------------------------------------------------------------
@@ -237,11 +261,6 @@ jobs:
     needs: [version, lint, lint-chart, lint-workflows, test, govulncheck, capslock, trivy]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    permissions:
-      contents: read
-      packages: write
-    outputs:
-      digest: ${{ steps.push.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -254,31 +273,59 @@ jobs:
             --build-arg VERSION="$VERSION" --build-arg COMMIT="${GITHUB_SHA::8}" \
             --build-arg DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             -t "$IMAGE:build" .
-      # main: the image goes to scan-image as a file, not to the registry.
-      - name: Save the image for the scan
-        if: github.ref_type != 'tag'
+      # The image as it will run: non-root, no network, examples read-only. A
+      # dry run needs the network (Helm charts, advisory sources), so this
+      # proves the binary and the embedded defaults with offline commands.
+      - name: Run the image
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          OUT=$(docker run --rm --network none "$IMAGE:build" version)
+          echo "$OUT"
+          case "$OUT" in
+            "vulnwatch $VERSION ("*) ;;
+            *) echo "::error::the image reports another version than $VERSION"; exit 1 ;;
+          esac
+          docker run --rm --network none -v "$PWD/examples:/examples:ro" "$IMAGE:build" \
+            config dump --sources /examples/sources-override.yaml > /dev/null
+      - name: Save the image for the scan and the push
         run: docker save "$IMAGE:build" -o image.tar
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.ref_type != 'tag'
         with:
           name: image
           path: image.tar
           if-no-files-found: error
           retention-days: 1
+
+  # Pushes the image file that scan-image passed (tags only), so a tag image
+  # with a failing scan never reaches the registry.
+  push-image:
+    needs: [image, scan-image]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: image
+      - run: docker load --input image.tar
       - name: Log in to ghcr.io
-        if: github.ref_type == 'tag'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
       - name: Push
         id: push
-        if: github.ref_type == 'tag'
         run: |
           for t in "${GITHUB_REF_NAME#v}" "$GITHUB_REF_NAME"; do
             docker tag "$IMAGE:build" "$IMAGE:$t"
             docker push "$IMAGE:$t"
           done
-          # Every tag is the same image; later jobs scan and sign it by digest.
+          # Every tag is the same image; later jobs sign it by digest.
           DIGEST=$(docker inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$IMAGE:build" | sed -n "s|^$IMAGE@||p" | head -n 1)
           test -n "$DIGEST" || { echo "no digest for $IMAGE after the push"; exit 1; }
           echo "image digest $DIGEST"
@@ -286,7 +333,7 @@ jobs:
 
   # CycloneDX SBOM of the pushed image (packages and Go modules).
   sbom-image:
-    needs: [image]
+    needs: [push-image]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -297,7 +344,7 @@ jobs:
     env:
       TRIVY_USERNAME: ${{ github.actor }}
       TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
-      DIGEST: ${{ needs.image.outputs.digest }}
+      DIGEST: ${{ needs.push-image.outputs.digest }}
     steps:
       - run: trivy image --format cyclonedx --output sbom.cdx.json "$IMAGE@$DIGEST"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -308,9 +355,10 @@ jobs:
           retention-days: 90
 
   # The image, base and Go standard library included (the trivy fs scan sees
-  # only go.mod): fails on HIGH/CRITICAL vulnerabilities with a fix. On main
-  # it reads the image file from the image job, on a tag the pushed image.
-  # release-chart needs it, so a vulnerable image never gets a chart.
+  # only go.mod): fails on HIGH/CRITICAL vulnerabilities with a fix. It reads
+  # the image file from the image job, on main and on tags, before anything
+  # is pushed: push-image and so the chart release need it, so a vulnerable
+  # image is never published.
   scan-image:
     needs: [image]
     runs-on: ubuntu-24.04
@@ -318,28 +366,19 @@ jobs:
     container: aquasec/trivy:0.77.0
     permissions:
       contents: read
-      packages: read
-    env:
-      TRIVY_USERNAME: ${{ github.actor }}
-      TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
-      DIGEST: ${{ needs.image.outputs.digest }}
     steps:
-      - name: Scan the pushed image
-        if: github.ref_type == 'tag'
-        run: trivy image --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed "$IMAGE@$DIGEST"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: github.ref_type != 'tag'
         with:
           name: image
       - name: Scan the built image
-        if: github.ref_type != 'tag'
         run: trivy image --input image.tar --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed
 
   # Keyless cosign signature and SBOM attestation on the image digest, for
-  # admission policies (Kyverno, policy-controller). The certificate names
-  # this workflow and the tag; see docs/security.md for cosign verify.
+  # admission policies (Kyverno, policy-controller), plus a build provenance
+  # attestation pushed next to the image. The certificate names this workflow
+  # and the tag; see docs/security.md for cosign verify.
   sign-image:
-    needs: [image, sbom-image, scan-image]
+    needs: [push-image, sbom-image, scan-image]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -347,8 +386,9 @@ jobs:
       contents: read
       packages: write
       id-token: write
+      attestations: write
     env:
-      DIGEST: ${{ needs.image.outputs.digest }}
+      DIGEST: ${{ needs.push-image.outputs.digest }}
     steps:
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -360,11 +400,18 @@ jobs:
         run: echo "$GITHUB_TOKEN" | cosign login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
       - run: cosign sign --yes "$IMAGE@$DIGEST"
       - run: cosign attest --yes --type cyclonedx --predicate sbom.cdx.json "$IMAGE@$DIGEST"
+      # Build provenance (the action's default predicate); the registry login
+      # above is what push-to-registry uses.
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ env.DIGEST }}
+          push-to-registry: true
 
   # Chart to ghcr.io/vasops/charts (OCI). Chart version and appVersion follow
   # the tag, so the chart's default image tag is the X.Y.Z image pushed above.
   release-chart:
-    needs: [image, scan-image, lint-chart, lint-workflows]
+    needs: [push-image, scan-image, lint-chart, lint-workflows]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -413,7 +460,8 @@ jobs:
 
   # GitHub release with the binaries, the image SBOM and their checksums,
   # once the image and the chart are published and signed. checksums.txt gets
-  # a keyless cosign signature, which covers every file it lists.
+  # a keyless cosign signature, which covers every file it lists; the binaries
+  # and the SBOM also get a build provenance attestation.
   release:
     needs: [binaries, sbom-image, sign-image, sign-chart]
     if: github.ref_type == 'tag'
@@ -422,6 +470,7 @@ jobs:
     permissions:
       contents: write
       id-token: write
+      attestations: write
     steps:
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -433,13 +482,19 @@ jobs:
         with:
           name: sbom
           path: dist
+      - name: Checksums and signature
+        run: |
+          cd dist
+          mv sbom.cdx.json "vulnwatch_${GITHUB_REF_NAME}_image.cdx.json"
+          sha256sum vulnwatch_* > checksums.txt
+          cosign sign-blob --yes --bundle checksums.txt.sigstore.json checksums.txt
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/vulnwatch_*
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           cd dist
-          mv sbom.cdx.json "vulnwatch_${GITHUB_REF_NAME}_image.cdx.json"
-          sha256sum vulnwatch_* > checksums.txt
-          cosign sign-blob --yes --bundle checksums.txt.sigstore.json checksums.txt
           gh release create "$GITHUB_REF_NAME" ./* --title "$GITHUB_REF_NAME" --generate-notes --verify-tag
