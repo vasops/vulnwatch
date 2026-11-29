@@ -239,6 +239,36 @@ func TestTriageStats(t *testing.T) {
 	}
 }
 
+// cancelCompleter fails like a call cut off by the end of the run.
+type cancelCompleter struct{ cancel context.CancelFunc }
+
+func (c cancelCompleter) Complete(ctx context.Context, _, _ string, _ map[string]any) (string, error) {
+	c.cancel()
+	return "", ctx.Err()
+}
+
+// A call that fails because the run ended is worded "run deadline"; the
+// request's own timeout, with the run still going, stays a Claude API error.
+// Both stop the remaining batches.
+func TestTriageReasonRunDeadlineDuringCall(t *testing.T) {
+	items := []Item{
+		item("CVE-1", "keycloak", "affected", 9.8, false, "internet"),
+		item("CVE-2", "keycloak", "affected", 8.1, false, "internet"),
+	}
+	cfg := config.Triage{Enabled: true, MaxFindings: 10, BatchSize: 1}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	_, st := New(cfg, cancelCompleter{cancel}, quietLog()).Triage(ctx, items)
+	if st != (Stats{Batches: 1, Failed: 1, APIError: true, Untriaged: 2, Reason: "run deadline"}) {
+		t.Fatalf("run ended during the call: %+v", st)
+	}
+	fc := &fakeCompleter{errs: []error{context.DeadlineExceeded}}
+	_, st = New(cfg, fc, quietLog()).Triage(context.Background(), items)
+	if fc.calls != 1 || st != (Stats{Batches: 1, Failed: 1, APIError: true, Untriaged: 2, Reason: "Claude API error"}) {
+		t.Fatalf("request timeout: calls=%d %+v", fc.calls, st)
+	}
+}
+
 // After an API error (already retried by the client) no further batch is
 // sent: a hung API must not eat the run's deadline batch by batch (#44).
 func TestTriageStopsAfterAPIError(t *testing.T) {

@@ -157,6 +157,10 @@ func (s Stats) Dead() bool { return s.Batches > 0 && s.Answered == 0 }
 // errAPI marks a failed API call, as opposed to invalid output.
 var errAPI = errors.New("API call failed")
 
+// errRunEnded marks an API call that failed because the run's context ended
+// (run.deadline, or a signal), as opposed to the request's own timeout.
+var errRunEnded = errors.New("the run ended")
+
 // Answers that came back but can't be used. The API works, so unlike errAPI
 // they don't stop the batches after them.
 var (
@@ -168,6 +172,8 @@ var (
 // Reason words why a batch failed, short enough for a report headline.
 func Reason(err error) string {
 	switch {
+	case errors.Is(err, errRunEnded):
+		return "run deadline"
 	case errors.Is(err, errAPI):
 		return "Claude API error"
 	case errors.Is(err, ErrTruncated):
@@ -319,6 +325,11 @@ func (t *Triager) runBatch(ctx context.Context, items []Item) (map[string]Result
 		if errors.Is(err, ErrNoText) {
 			lastErr = err
 			continue
+		}
+		if err != nil && ctx.Err() != nil {
+			// A request timeout (triage.timeout) is a deadline error too:
+			// only the run's own context says which one it was.
+			return got, fmt.Errorf("%w: %w: %w", errAPI, errRunEnded, err)
 		}
 		if err != nil {
 			return got, fmt.Errorf("%w: %w", errAPI, err)
