@@ -194,20 +194,21 @@ jobs:
           fi
           echo "version: $VERSION"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-      # "release not found" is the only answer that lets a tag build go on;
-      # any other failure of gh (network, token) stops it too.
+      # Decided by the HTTP status of the releases API, not by a message:
+      # 404 is the only answer that lets a tag build go on; anything else
+      # (network, token, rate limit) stops it too.
       - name: The release does not exist yet
         if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if OUT=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" 2>&1); then
-            echo "::error::the release $GITHUB_REF_NAME already exists; delete it first to rebuild this tag, or tag a new version"
-            exit 1
-          fi
-          case "$OUT" in
-            *"release not found"*) echo "no release $GITHUB_REF_NAME yet" ;;
-            *) echo "$OUT"; echo "::error::cannot tell whether the release $GITHUB_REF_NAME exists"; exit 1 ;;
+          STATUS=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+            --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME") || true
+          case "$STATUS" in
+            404) echo "no release $GITHUB_REF_NAME yet" ;;
+            200) echo "::error::the release $GITHUB_REF_NAME already exists; delete it first to rebuild this tag, or tag a new version"; exit 1 ;;
+            *) echo "::error::cannot tell whether the release $GITHUB_REF_NAME exists (HTTP status ${STATUS:-none})"; exit 1 ;;
           esac
 
   # CLI binaries for laptops (<version>-dev.<sha> on main, vX.Y.Z on tags).
