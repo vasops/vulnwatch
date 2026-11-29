@@ -118,11 +118,12 @@ func checkRetry(maxWait time.Duration) retryablehttp.CheckRetry {
 }
 
 // backoff waits as long as the server asks (Retry-After, or the rate limit
-// reset), at most maxWait; otherwise exponentially from minWait.
+// reset), at least minWait (a zero or past hint must not burn the retries)
+// and at most maxWait; otherwise exponentially from minWait.
 func backoff(minWait, maxWait time.Duration, attempt int, resp *http.Response) time.Duration {
 	if resp != nil {
 		if wait, ok := serverWait(resp.Header, time.Now()); ok {
-			return min(wait, maxWait)
+			return min(max(wait, minWait), maxWait)
 		}
 	}
 	return retryablehttp.DefaultBackoff(minWait, maxWait, attempt, nil)
