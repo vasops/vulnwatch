@@ -87,7 +87,11 @@ flowchart LR
    **What triage costs:** a run sends about `max_findings / batch_size`
    batches (one more when findings owed from earlier runs are retried in the
    same run), each sent at most twice; with the defaults that is 5 or 6
-   batches. `vulnwatch_triage_requests` and `vulnwatch_triage_tokens`
+   batches. An answer cut off at `triage.max_tokens` is the exception: its
+   batch is split down to one finding, which in the worst case is a few
+   requests per finding instead of two per batch. If that shows in
+   `vulnwatch_triage_requests`, raise `triage.max_tokens` or lower
+   `triage.batch_size`. `vulnwatch_triage_requests` and `vulnwatch_triage_tokens`
    give the requests and tokens of the last run. Cost is tokens times the
    price of your model, for example
    `vulnwatch_triage_tokens{type="input"} * <input price per token> + ...`
