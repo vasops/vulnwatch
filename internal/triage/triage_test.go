@@ -417,7 +417,8 @@ func TestDeterministic(t *testing.T) {
 }
 
 // CISA's SSVC exploitation "active" counts like KEV on important products;
-// "poc" and "active" on unimportant products don't change the rules.
+// "active" on unimportant products doesn't change the rules; "poc" only
+// raises a priority, like a high EPSS.
 func TestDeterministicSSVC(t *testing.T) {
 	tests := []struct {
 		name, match, ssvc, exposure, criticality, want string
@@ -427,7 +428,14 @@ func TestDeterministicSSVC(t *testing.T) {
 		{"active unknown internet: not capped", "unknown", "active", "internet", "medium", "P1", 5},
 		{"active high criticality", "affected", "active", "internal", "high", "P1", 5},
 		{"active internal medium: rules as without", "affected", "active", "internal", "medium", "P3", 7.5},
-		{"poc internet: rules as without", "affected", "poc", "internet", "medium", "P2", 7.5},
+		{"poc affected internet", "affected", "poc", "internet", "medium", "P1", 7.5},
+		{"poc affected high criticality", "affected", "poc", "internal", "high", "P1", 7.5},
+		{"poc affected internal: P3 to P2", "affected", "poc", "internal", "medium", "P2", 7.5},
+		{"poc affected internal: P4 to P2", "affected", "poc", "internal", "medium", "P2", 2},
+		{"poc unknown internet: capped", "unknown", "poc", "internet", "medium", "P2", 5},
+		{"poc never lowers a P1", "affected", "poc", "internet", "medium", "P1", 9.8},
+		{"poc not affected", "not_affected", "poc", "internet", "high", "P4", 9.8},
+		{"none affected internal: rules as without", "affected", "none", "internal", "medium", "P3", 7.5},
 		{"none unknown internet: capped", "unknown", "none", "internet", "medium", "P2", 9.8},
 		{"active not affected", "not_affected", "active", "internet", "high", "P4", 9.8},
 	}
