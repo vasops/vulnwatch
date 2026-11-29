@@ -726,11 +726,13 @@ func Run(ctx context.Context, o Options) (*report.Report, error) {
 		return nil, fmt.Errorf("state: still open: %w", err)
 	}
 	quiet = slices.DeleteFunc(quiet, func(r state.Record) bool { return reportedNow[r.Product+"/"+r.ID] })
+	quietDetail := make(map[string]state.Detail, len(quiet))
+	for _, r := range quiet {
+		quietDetail[r.Product+"/"+r.ID] = r.Detail
+	}
 	for i, rp := range reported {
-		for _, r := range quiet {
-			if r.Product == rp.Product && r.ID == rp.ID {
-				reported[i].Detail = r.Detail
-			}
+		if d, ok := quietDetail[rp.Product+"/"+rp.ID]; ok {
+			reported[i].Detail = d
 		}
 	}
 	open, openUnknown, err := stillOpen(ctx, o.Store, reported, byName, reportedNow, img, cl, o.Log)
