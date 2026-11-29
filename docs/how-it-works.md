@@ -59,7 +59,9 @@ flowchart LR
    [Version matching](#version-matching)).
 5. **New or changed:** a finding is reported once when new, and again only on
    a material change: higher severity, added to KEV, an EPSS that rose from
-   below 0.1 to 0.1 or above, a new fixed version or a different match.
+   below 0.1 to 0.1 or above, a new fixed version or a different match. Any
+   other change (a lowered score or severity) is stored without a report, so
+   a later raise back is reported again as "severity raised".
 6. **min_cvss:** findings below the product's threshold are counted, not
    listed. KEV-listed findings are always kept.
 7. **Triage:** Claude returns whether it's relevant, a priority (P1 act today,
@@ -81,8 +83,9 @@ flowchart LR
    CISA's SSVC exploitation "active" counts like KEV on internet-facing or
    high-criticality products; EPSS ≥ 0.1 only raises a priority (a rise across
    0.1 is reported again as "EPSS rose to 82% (from 1%)", so the priority
-   follows); and unless exploited, a finding that may not affect your version
-   (match unknown) is at most P2.
+   follows), and so does SSVC exploitation "poc", a public proof of concept;
+   and unless exploited, a finding that may not affect your version (match
+   unknown) is at most P2.
 
    **What triage costs:** a run sends about `max_findings / batch_size`
    batches (one more when findings owed from earlier runs are retried in the

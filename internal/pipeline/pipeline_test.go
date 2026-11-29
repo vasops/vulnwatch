@@ -818,6 +818,57 @@ func TestFailedSourceKeepsItsWindow(t *testing.T) {
 	}
 }
 
+// A lowered score is not reported, but the stored snapshot and detail follow
+// it; a later raise is then compared against the lowered values.
+func TestLoweredScoreUpdatesStateQuietly(t *testing.T) {
+	e := setup(t)
+	e.src[2].(*fakeSource).err = nil
+	kc := &e.src[0].(*fakeSource).fs[0]
+	kc.CVSS, kc.Severity = 9.8, "critical"
+	if rep, err := e.run(t, nil); err != nil || rep.Total() != 1 {
+		t.Fatalf("first run: %v %+v", err, rep)
+	}
+	stored := func() *state.Prior {
+		t.Helper()
+		p, err := e.store.Lookup(context.Background(), "keycloak", []string{"CVE-2026-1"})
+		if err != nil || p == nil || p.Detail == nil {
+			t.Fatalf("lookup: %v %+v", err, p)
+		}
+		return p
+	}
+	first := stored().FirstReported
+
+	// Dry run: nothing is written.
+	e.now = e.now.Add(24 * time.Hour)
+	kc.CVSS, kc.Severity, kc.Modified = 7.5, "high", e.now
+	if _, err := e.run(t, func(o *Options) { o.DryRun = true }); err != nil {
+		t.Fatal(err)
+	}
+	if p := stored(); p.Snapshot.CVSS != 9.8 || p.Detail.Finding.CVSS != 9.8 {
+		t.Fatalf("dry run wrote state: %+v", p.Snapshot)
+	}
+
+	rep, err := e.run(t, nil)
+	if err != nil || !rep.Empty() {
+		t.Fatalf("lowered score reported: %v %+v", err, rep.Items())
+	}
+	if len(rep.Open) != 1 || rep.Open[0].CVSS != 7.5 {
+		t.Fatalf("still open shows the stale score: %+v", rep.Open)
+	}
+	p := stored()
+	if p.Snapshot.CVSS != 7.5 || p.Snapshot.Severity != "high" || p.Detail.Finding.CVSS != 7.5 || p.Detail.Finding.Severity != "high" || !p.FirstReported.Equal(first) {
+		t.Fatalf("stored %+v, first %v (was %v)", p.Snapshot, p.FirstReported, first)
+	}
+
+	// Back up: a real change against what the state now says.
+	e.now = e.now.Add(24 * time.Hour)
+	kc.CVSS, kc.Severity, kc.Modified = 9.8, "critical", e.now
+	rep, err = e.run(t, nil)
+	if err != nil || rep.Total() != 1 || !strings.Contains(rep.Items()[0].Change, "severity raised from high to critical") {
+		t.Fatalf("raise: %v %+v", err, rep.Items())
+	}
+}
+
 func TestRunDryRunAndCancel(t *testing.T) {
 	e := setup(t)
 	rep, err := e.run(t, func(o *Options) { o.DryRun = true })

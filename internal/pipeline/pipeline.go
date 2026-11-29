@@ -546,7 +546,8 @@ func Run(ctx context.Context, o Options) (*report.Report, error) {
 	var (
 		todo    []pending
 		history []historic
-		retry   []historic // unchanged, but Claude still owes a verdict
+		retry   []historic    // unchanged, but Claude still owes a verdict
+		quiet   []state.Record // changed without being material (score lowered): stored, not reported
 	)
 	unchanged := 0
 	for _, f := range kept {
@@ -588,6 +589,15 @@ func Run(ctx context.Context, o Options) (*report.Report, error) {
 			unchanged++
 			if prior.Detail != nil && prior.Detail.Untriaged && f.Match != string(match.NotAffected) {
 				retry = append(retry, historic{f, prior})
+			}
+			// Not material (a lowered score or severity, a withdrawn fix),
+			// but the state must not keep the old values: a later raise is
+			// compared against them, and Still open shows them.
+			if prior.Detail != nil && prior.Hash != f.Snapshot().Hash() {
+				d := *prior.Detail
+				d.Finding = state.NewDetail(f, "", "", "", "").Finding
+				d.Finding.EPSS, d.Finding.EPSSPercentile = prior.Detail.Finding.EPSS, prior.Detail.Finding.EPSSPercentile // the base of epssCrossed
+				quiet = append(quiet, state.Record{Product: f.Product, ID: prior.ID, IDs: f.IDs(), Snapshot: f.Snapshot(), Detail: d})
 			}
 			continue
 		}
@@ -715,6 +725,14 @@ func Run(ctx context.Context, o Options) (*report.Report, error) {
 	if err != nil {
 		return nil, fmt.Errorf("state: still open: %w", err)
 	}
+	quiet = slices.DeleteFunc(quiet, func(r state.Record) bool { return reportedNow[r.Product+"/"+r.ID] })
+	for i, rp := range reported {
+		for _, r := range quiet {
+			if r.Product == rp.Product && r.ID == rp.ID {
+				reported[i].Detail = r.Detail
+			}
+		}
+	}
 	open, openUnknown, err := stillOpen(ctx, o.Store, reported, byName, reportedNow, img, cl, o.Log)
 	if err != nil {
 		return nil, fmt.Errorf("state: still open: %w", err)
@@ -781,7 +799,7 @@ func Run(ctx context.Context, o Options) (*report.Report, error) {
 		o.Log.Info("dry run: state not updated")
 		return &rep, triageErr
 	}
-	recs := make([]state.Record, 0, len(todo)+len(historyRecs)+len(retryRecs))
+	recs := make([]state.Record, 0, len(todo)+len(historyRecs)+len(retryRecs)+len(quiet))
 	for i, t := range todo {
 		r := results[items[i].Key()]
 		recs = append(recs, state.Record{
@@ -791,6 +809,7 @@ func Run(ctx context.Context, o Options) (*report.Report, error) {
 	}
 	recs = append(recs, historyRecs...)
 	recs = append(recs, retryRecs...)
+	recs = append(recs, quiet...)
 	var done []state.Baseline
 	for _, p := range baseProducts {
 		if full.Failed[p.Key()] {
