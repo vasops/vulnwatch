@@ -7,6 +7,7 @@ DATE          ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 LDFLAGS       := -s -w -X $(PKG)/version.Version=$(VERSION) -X $(PKG)/version.Commit=$(COMMIT) -X $(PKG)/version.Date=$(DATE)
 GOLANGCI      ?= go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
 GOVULNCHECK   ?= go run golang.org/x/vuln/cmd/govulncheck@v1.9.0
+ACTIONLINT    ?= go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
 CAPSLOCK      ?= go run github.com/google/capslock/cmd/capslock@v0.3.4
 # The capability baseline is computed for the release build: linux/amd64,
 # without cgo (CGO_ENABLED=0, as the Makefile sets for capslock).
@@ -18,7 +19,7 @@ PLATFORM      ?= linux/amd64
 DOCKER        ?= docker
 
 .PHONY: all lint test build run-dry docker chart-sync chart-check chart-lint version-check clean \
-	vulncheck capslock capslock-baseline fuzz security landlock-selftest triage-eval
+	actionlint vulncheck capslock capslock-baseline fuzz security landlock-selftest triage-eval
 
 all: lint test build
 
@@ -62,6 +63,10 @@ triage-eval:
 lint:
 	go vet ./...
 	$(GOLANGCI) run ./...
+
+# Lints .github/workflows (and shellcheck on the run: scripts, if installed).
+actionlint:
+	$(ACTIONLINT) .github/workflows/*.yml
 
 test:
 	go mod verify

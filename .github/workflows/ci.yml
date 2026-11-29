@@ -25,6 +25,7 @@ env:
 jobs:
   lint:
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -36,6 +37,7 @@ jobs:
 
   lint-chart:
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     container: alpine/helm:3.22.1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -60,8 +62,21 @@ jobs:
           helm lint charts/vulnwatch -f charts/vulnwatch/ci/cilium-values.yaml
           sh charts/vulnwatch/ci/check-cilium-egress.sh
 
+  lint-workflows:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: make actionlint
+
   test:
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -79,6 +94,7 @@ jobs:
   # (it fails with ABI 0 otherwise); then drop continue-on-error.
   test-landlock:
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     continue-on-error: true
     env:
       VULNWATCH_LANDLOCK_SELFTEST: "1"
@@ -95,6 +111,7 @@ jobs:
   # scheduled workflow runs it too: new advisories appear without code changes.
   govulncheck:
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -108,6 +125,7 @@ jobs:
   # docs/capslock-baseline.json doesn't have. After review: make capslock-baseline.
   capslock:
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -119,6 +137,7 @@ jobs:
 
   trivy:
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     container: aquasec/trivy:0.76.1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -147,6 +166,7 @@ jobs:
   version:
     if: github.event_name == 'push' && github.repository == 'vasops/vulnwatch'
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
@@ -174,6 +194,7 @@ jobs:
   binaries:
     needs: [version]
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     strategy:
       matrix:
         include:
@@ -213,8 +234,9 @@ jobs:
   # Built only after every lint, test and security job has passed.
   # ---------------------------------------------------------------------------
   image:
-    needs: [version, lint, lint-chart, test, govulncheck, capslock, trivy]
+    needs: [version, lint, lint-chart, lint-workflows, test, govulncheck, capslock, trivy]
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     permissions:
       contents: read
       packages: write
@@ -267,6 +289,7 @@ jobs:
     needs: [image]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     container: aquasec/trivy:0.76.1
     permissions:
       contents: read
@@ -291,6 +314,7 @@ jobs:
   scan-image:
     needs: [image]
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     container: aquasec/trivy:0.76.1
     permissions:
       contents: read
@@ -318,6 +342,7 @@ jobs:
     needs: [image, sbom-image, scan-image]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       contents: read
       packages: write
@@ -339,9 +364,10 @@ jobs:
   # Chart to ghcr.io/vasops/charts (OCI). Chart version and appVersion follow
   # the tag, so the chart's default image tag is the X.Y.Z image pushed above.
   release-chart:
-    needs: [image, scan-image, lint-chart]
+    needs: [image, scan-image, lint-chart, lint-workflows]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     container: alpine/helm:3.22.1
     permissions:
       contents: read
@@ -370,6 +396,7 @@ jobs:
     needs: [release-chart]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       contents: read
       packages: write
@@ -391,6 +418,7 @@ jobs:
     needs: [binaries, sbom-image, sign-image, sign-chart]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       contents: write
       id-token: write
