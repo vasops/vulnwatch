@@ -546,7 +546,7 @@ func Run(ctx context.Context, o Options) (*report.Report, error) {
 	var (
 		todo    []pending
 		history []historic
-		retry   []historic    // unchanged, but Claude still owes a verdict
+		retry   []historic     // unchanged, but Claude still owes a verdict
 		quiet   []state.Record // changed without being material (score lowered): stored, not reported
 	)
 	unchanged := 0
