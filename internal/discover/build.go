@@ -38,7 +38,7 @@ type Result struct {
 	Observed map[string][]string
 
 	Unmapped       []Note // running images not in the catalog
-	Ignored        int    // running images on the ignore_images list
+	Ignored        []Note // running images on the ignore_images list, with their group
 	NoVersion      []Note // catalog images whose tag holds no version
 	UnmappedCharts []string
 	Warnings       []string
@@ -68,6 +68,7 @@ type Note struct {
 	What    string   // image reference
 	Where   []string // namespace/owner
 	Product string
+	Group   string // ignore_images group of an ignored image
 }
 
 type observation struct {
@@ -297,34 +298,43 @@ func chartVersions(c *helmchart.Chart, r config.HelmRelease, m config.HelmChart)
 
 // observe maps each workload image to a catalog product by the catalog's
 // images; the rest are returned as unmapped notes.
-// Images on the ignore_images list are only counted.
-func observe(cfg *config.Config, ws []Workload) ([]*observation, []Note, int) {
+// Images on the ignore_images list are returned apart, sorted by group.
+func observe(cfg *config.Config, ws []Workload) ([]*observation, []Note, []Note) {
 	images := catalog.NewImageMatcher(cfg)
 	var (
 		obs      []*observation
 		unmapped = map[string]*Note{}
-		ignored  = map[string]bool{}
+		ignored  = map[string]*Note{}
 	)
+	add := func(notes map[string]*Note, w Workload, group string) {
+		key := w.Image.String()
+		if notes[key] == nil {
+			notes[key] = &Note{What: key, Group: group}
+		}
+		notes[key].Where = append(notes[key].Where, w.Namespace+"/"+w.Owner)
+	}
 	for _, w := range ws {
 		if p := images.Product(w.Image); p != "" {
 			obs = append(obs, &observation{product: p, version: w.Image.Version(), w: w})
 			continue
 		}
-		if images.Ignored(w.Image) {
-			ignored[w.Image.String()] = true
+		if g := images.IgnoreGroup(w.Image); g != "" {
+			add(ignored, w, g)
 			continue
 		}
-		key := w.Image.String()
-		if unmapped[key] == nil {
-			unmapped[key] = &Note{What: key}
-		}
-		unmapped[key].Where = append(unmapped[key].Where, w.Namespace+"/"+w.Owner)
+		add(unmapped, w, "")
 	}
+	ign := sortedNotes(ignored)
+	slices.SortStableFunc(ign, func(a, b Note) int { return strings.Compare(a.Group, b.Group) })
+	return obs, sortedNotes(unmapped), ign
+}
+
+func sortedNotes(m map[string]*Note) []Note {
 	var notes []Note
-	for _, k := range slices.Sorted(maps.Keys(unmapped)) {
-		notes = append(notes, *unmapped[k])
+	for _, k := range slices.Sorted(maps.Keys(m)) {
+		notes = append(notes, *m[k])
 	}
-	return obs, notes, len(ignored)
+	return notes
 }
 
 var componentVersion = regexp.MustCompile(`^v?\d+(?:\.\d+)*`)
