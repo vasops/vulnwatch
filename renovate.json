@@ -21,8 +21,14 @@
     },
     {
       "description": "Pins and digest updates wait for approval in the dependency dashboard. Placed after the go toolchain rule so it also holds for the golang digests, which stay grouped",
-      "matchUpdateTypes": ["pin", "digest"],
+      "matchUpdateTypes": ["pinDigest", "digest"],
       "dependencyDashboardApproval": true
+    },
+    {
+      "description": "Docker pins and digests are not held by the release-age cooldown when the registry provides no release timestamp",
+      "matchDatasources": ["docker"],
+      "matchUpdateTypes": ["pinDigest", "digest"],
+      "minimumReleaseAgeBehaviour": "timestamp-optional"
     },
     {
       "description": "vulnwatch's own image in the chart: the tag follows appVersion (empty) and releases set it, so no pinning (it would render vulnwatch:@sha256:...) and no updates",

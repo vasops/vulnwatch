@@ -67,8 +67,12 @@ Build provenance (which workflow run built it, from which commit) is attested
 for the image and for every binary; verify it with the GitHub CLI:
 
 ```sh
-gh attestation verify oci://ghcr.io/vasops/vulnwatch:X.Y.Z --repo vasops/vulnwatch
-gh attestation verify vulnwatch_vX.Y.Z_linux_amd64 --repo vasops/vulnwatch
+gh attestation verify oci://ghcr.io/vasops/vulnwatch:X.Y.Z --repo vasops/vulnwatch \
+  --signer-workflow vasops/vulnwatch/.github/workflows/ci.yml \
+  --source-ref refs/tags/vX.Y.Z
+gh attestation verify vulnwatch_vX.Y.Z_linux_amd64 --repo vasops/vulnwatch \
+  --signer-workflow vasops/vulnwatch/.github/workflows/ci.yml \
+  --source-ref refs/tags/vX.Y.Z
 ```
 
 To report a vulnerability in vulnwatch itself, see [`SECURITY.md`](../SECURITY.md).

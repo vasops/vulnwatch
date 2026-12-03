@@ -17,7 +17,6 @@ FUZZTIME      ?= 60s
 IMAGE         ?= vulnwatch:$(VERSION)
 PLATFORM      ?= linux/amd64
 DOCKER        ?= docker
-# Image the Landlock self-test runs in (Renovate tracks it).
 ALPINE_IMAGE  ?= alpine:3.22
 
 .PHONY: all lint test build run-dry docker chart-sync chart-check chart-lint version-check clean \

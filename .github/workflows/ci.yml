@@ -162,10 +162,7 @@ jobs:
 
   # The version lives in version/version.go. main builds are <version>-dev.<sha>
   # (<version>.<sha> when the file already says -dev); a vX.Y.Z tag must match
-  # the file (bump the file first, then tag). A tag is built once: when its
-  # GitHub release is published, the run fails before anything is pushed;
-  # delete the release to redo it (docs/development.md). A draft is not
-  # seen: the read-only token cannot list drafts.
+  # the file (bump the file first, then tag).
   version:
     if: github.event_name == 'push' && github.repository == 'vasops/vulnwatch'
     runs-on: ubuntu-24.04
@@ -194,16 +191,13 @@ jobs:
           fi
           echo "version: $VERSION"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-      # Decided by the HTTP status of the releases API, not by a message:
-      # 404 is the only answer that lets a tag build go on; anything else
-      # (network, token, rate limit) stops it too.
       - name: The release does not exist yet
         if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          STATUS=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
-            --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" \
+          STATUS=$(printf "Authorization: Bearer %s\n" "$GH_TOKEN" | curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+            --header @- --header "Accept: application/vnd.github+json" \
             "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME") || true
           case "$STATUS" in
             404) echo "no release $GITHUB_REF_NAME yet" ;;
@@ -248,13 +242,9 @@ jobs:
   # ---------------------------------------------------------------------------
   # Container image, ghcr.io/vasops/vulnwatch.
   #
-  # image:      build, run (version and an offline config check), save as a file
-  # scan-image: scans that file, on main and on tags
-  # push-image: vX.Y.Z tags only, once the scan has passed: loads the very
-  #             file that was scanned and pushes it as X.Y.Z (what the chart's
-  #             appVersion points to) and vX.Y.Z; no latest, deployments pin a
-  #             version or digest
-  # main builds are never pushed.
+  # main:  built and handed to scan-image as an artifact, never pushed
+  # vX.Y.Z tags: pushed as X.Y.Z (what the chart's appVersion points to) and
+  # vX.Y.Z; no latest, deployments pin a version or digest
   #
   # Built only after every lint, test and security job has passed.
   # ---------------------------------------------------------------------------
@@ -274,9 +264,6 @@ jobs:
             --build-arg VERSION="$VERSION" --build-arg COMMIT="${GITHUB_SHA::8}" \
             --build-arg DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             -t "$IMAGE:build" .
-      # The image as it will run: non-root, no network, examples read-only. A
-      # dry run needs the network (Helm charts, advisory sources), so this
-      # proves the binary and the embedded defaults with offline commands.
       - name: Run the image
         env:
           VERSION: ${{ needs.version.outputs.version }}
@@ -298,8 +285,6 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # Pushes the image file that scan-image passed (tags only), so a tag image
-  # with a failing scan never reaches the registry.
   push-image:
     needs: [image, scan-image]
     if: github.ref_type == 'tag'
@@ -311,6 +296,19 @@ jobs:
     outputs:
       digest: ${{ steps.push.outputs.digest }}
     steps:
+      - name: The release does not exist yet
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          STATUS=$(printf "Authorization: Bearer %s\n" "$GH_TOKEN" | curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+            --header @- --header "Accept: application/vnd.github+json" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME") || true
+          case "$STATUS" in
+            404) echo "no release $GITHUB_REF_NAME yet" ;;
+            200) echo "::error::the release $GITHUB_REF_NAME already exists; delete it first to rebuild this tag, or tag a new version"; exit 1 ;;
+            *) echo "::error::cannot tell whether the release $GITHUB_REF_NAME exists (HTTP status ${STATUS:-none})"; exit 1 ;;
+          esac
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: image
@@ -356,10 +354,8 @@ jobs:
           retention-days: 90
 
   # The image, base and Go standard library included (the trivy fs scan sees
-  # only go.mod): fails on HIGH/CRITICAL vulnerabilities with a fix. It reads
-  # the image file from the image job, on main and on tags, before anything
-  # is pushed: push-image and so the chart release need it, so a vulnerable
-  # image is never published.
+  # only go.mod): fails on HIGH/CRITICAL vulnerabilities with a fix.
+  # release-chart needs it, so a vulnerable image never gets a chart.
   scan-image:
     needs: [image]
     runs-on: ubuntu-24.04
@@ -375,9 +371,8 @@ jobs:
         run: trivy image --input image.tar --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed
 
   # Keyless cosign signature and SBOM attestation on the image digest, for
-  # admission policies (Kyverno, policy-controller), plus a build provenance
-  # attestation pushed next to the image. The certificate names this workflow
-  # and the tag; see docs/security.md for cosign verify.
+  # admission policies (Kyverno, policy-controller). The certificate names
+  # this workflow and the tag; see docs/security.md for cosign verify.
   sign-image:
     needs: [push-image, sbom-image, scan-image]
     if: github.ref_type == 'tag'
@@ -401,13 +396,12 @@ jobs:
         run: echo "$GITHUB_TOKEN" | cosign login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
       - run: cosign sign --yes "$IMAGE@$DIGEST"
       - run: cosign attest --yes --type cyclonedx --predicate sbom.cdx.json "$IMAGE@$DIGEST"
-      # Build provenance (the action's default predicate); the registry login
-      # above is what push-to-registry uses.
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-name: ${{ env.IMAGE }}
           subject-digest: ${{ env.DIGEST }}
           push-to-registry: true
+          create-storage-record: false
 
   # Chart to ghcr.io/vasops/charts (OCI). Chart version and appVersion follow
   # the tag, so the chart's default image tag is the X.Y.Z image pushed above.
@@ -423,6 +417,19 @@ jobs:
     outputs:
       digest: ${{ steps.push.outputs.digest }}
     steps:
+      - name: The release does not exist yet
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          STATUS=$(printf "Authorization: Bearer %s\n" "$GH_TOKEN" | curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+            --header @- --header "Accept: application/vnd.github+json" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME") || true
+          case "$STATUS" in
+            404) echo "no release $GITHUB_REF_NAME yet" ;;
+            200) echo "::error::the release $GITHUB_REF_NAME already exists; delete it first to rebuild this tag, or tag a new version"; exit 1 ;;
+            *) echo "::error::cannot tell whether the release $GITHUB_REF_NAME exists (HTTP status ${STATUS:-none})"; exit 1 ;;
+          esac
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -461,8 +468,7 @@ jobs:
 
   # GitHub release with the binaries, the image SBOM and their checksums,
   # once the image and the chart are published and signed. checksums.txt gets
-  # a keyless cosign signature, which covers every file it lists; the binaries
-  # and the SBOM also get a build provenance attestation.
+  # a keyless cosign signature, which covers every file it lists.
   release:
     needs: [binaries, sbom-image, sign-image, sign-chart]
     if: github.ref_type == 'tag'
