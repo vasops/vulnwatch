@@ -463,10 +463,9 @@ func effectiveScore(f finding.Finding) float64 {
 // default sources.*.min_epss.
 const EPSSHigh = 0.1
 
-// CISA SSVC exploitation values the rules use.
 const (
-	ssvcActive = "active" // exploited in the wild
-	ssvcPoC    = "poc"    // a public proof of concept exists
+	ssvcActive = "active"
+	ssvcPoC    = "poc"
 )
 
 // exploited reports KEV-listed findings, and findings CISA's SSVC rates
@@ -478,10 +477,9 @@ func exploited(f finding.Finding, p catalog.Product) bool {
 }
 
 // Deterministic computes the rule-based priority from CVSS, KEV and SSVC
-// exploitation, EPSS, exposure, criticality and the version match. EPSS and
-// SSVC "poc" only raise a priority (EPSS lags new CVEs); unless exploited, a
-// finding that may not affect our version (match unknown) is at most P2. Used
-// as the fallback ("not triaged") result.
+// exploitation, EPSS, exposure, criticality and the version match. Unless
+// exploited, a finding that may not affect our version (match unknown) is at
+// most P2. Used as the fallback ("not triaged") result.
 func Deterministic(it Item) Result {
 	f, p := it.Finding, it.Product
 	exposed := p.Exposure == "internet"

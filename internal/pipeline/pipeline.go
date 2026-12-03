@@ -546,9 +546,9 @@ func Run(ctx context.Context, o Options) (*report.Report, error) {
 	var (
 		todo    []pending
 		history []historic
-		retry   []historic     // unchanged, but Claude still owes a verdict
-		quiet   []state.Record // changed without being material (score lowered): stored, not reported
+		retry   []historic // unchanged, but Claude still owes a verdict
 	)
+	var quiet []state.Record
 	unchanged := 0
 	for _, f := range kept {
 		prior, err := o.Store.Lookup(ctx, f.Product, f.IDs())
@@ -578,7 +578,11 @@ func Run(ctx context.Context, o Options) (*report.Report, error) {
 			todo = append(todo, pending{f: f, first: now})
 			continue
 		}
-		changes := finding.Changes(prior.Snapshot, f.Snapshot())
+		previous := prior.Snapshot
+		if previous.SSVCExploitation == nil && prior.Detail != nil {
+			previous.SSVCExploitation = &prior.Detail.Finding.SSVCExploitation
+		}
+		changes := finding.Changes(previous, f.Snapshot())
 		// The base is the EPSS stored with the last report, not the snapshot:
 		// a snapshot field would re-report every finding already above it.
 		if d := prior.Detail; d != nil && !prior.Snapshot.KEV && !d.Finding.KEV && !f.KEV &&
@@ -590,13 +594,10 @@ func Run(ctx context.Context, o Options) (*report.Report, error) {
 			if prior.Detail != nil && prior.Detail.Untriaged && f.Match != string(match.NotAffected) {
 				retry = append(retry, historic{f, prior})
 			}
-			// Not material (a lowered score or severity, a withdrawn fix),
-			// but the state must not keep the old values: a later raise is
-			// compared against them, and Still open shows them.
 			if prior.Detail != nil && prior.Hash != f.Snapshot().Hash() {
 				d := *prior.Detail
 				d.Finding = state.NewDetail(f, "", "", "", "").Finding
-				d.Finding.EPSS, d.Finding.EPSSPercentile = prior.Detail.Finding.EPSS, prior.Detail.Finding.EPSSPercentile // the base of epssCrossed
+				d.Finding.EPSS, d.Finding.EPSSPercentile = prior.Detail.Finding.EPSS, prior.Detail.Finding.EPSSPercentile
 				quiet = append(quiet, state.Record{Product: f.Product, ID: prior.ID, IDs: f.IDs(), Snapshot: f.Snapshot(), Detail: d})
 			}
 			continue

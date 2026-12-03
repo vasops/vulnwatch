@@ -416,9 +416,7 @@ func TestDeterministic(t *testing.T) {
 	}
 }
 
-// CISA's SSVC exploitation "active" counts like KEV on important products;
-// "active" on unimportant products doesn't change the rules; "poc" only
-// raises a priority, like a high EPSS.
+// CISA's SSVC exploitation "active" counts like KEV on important products.
 func TestDeterministicSSVC(t *testing.T) {
 	tests := []struct {
 		name, match, ssvc, exposure, criticality, want string

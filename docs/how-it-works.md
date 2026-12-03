@@ -58,10 +58,12 @@ flowchart LR
 4. **Match:** each advisory is compared with the version you run (see
    [Version matching](#version-matching)).
 5. **New or changed:** a finding is reported once when new, and again only on
-   a material change: higher severity, added to KEV, an EPSS that rose from
-   below 0.1 to 0.1 or above, a new fixed version or a different match. Any
-   other change (a lowered score or severity) is stored without a report, so
-   a later raise back is reported again as "severity raised".
+   a material change: higher severity, SSVC exploitation rising from the
+   stored value to `poc` or `active`, added to KEV, an EPSS that rose from
+   below 0.1 to 0.1 or above, a new fixed version or a different match. A
+   lowered score or severity is stored without a report. A later severity
+   raise is reported against the stored severity; a score rise alone is
+   stored without a report.
 6. **min_cvss:** findings below the product's threshold are counted, not
    listed. KEV-listed findings are always kept.
 7. **Triage:** Claude returns whether it's relevant, a priority (P1 act today,
@@ -79,7 +81,11 @@ flowchart LR
    reporting. When a
    product's exposure or criticality changes, a
    still-open finding gets the more urgent of Claude's priority and the
-   rules' priority now. The rules weigh KEV, CVSS, exposure and criticality;
+   rules' priority now. After a quiet rewrite, Still open shows the rules'
+   priority recomputed from the stored finding for a rule-based finding. A
+   stored Claude priority stays unless product exposure or criticality
+   changes. EPSS is compared against the stored baseline. The rules weigh
+   KEV, CVSS, exposure and criticality;
    CISA's SSVC exploitation "active" counts like KEV on internet-facing or
    high-criticality products; EPSS ≥ 0.1 only raises a priority (a rise across
    0.1 is reported again as "EPSS rose to 82% (from 1%)", so the priority
@@ -114,7 +120,7 @@ flowchart LR
   newadv["New advisory<br/>affects our version"] --> reported["Reported<br/>Slack · report · dashboard"]
   oldadv["Old advisory<br/>found by a full-history check"] --> open
   reported --> open["Still open<br/>listed in every run"]
-  open --> change["Material change<br/>KEV · EPSS · severity · fix · match"]
+  open --> change["Material change<br/>KEV · EPSS · SSVC · severity · fix · match"]
   change --> reported
   open --> closed["Closed<br/>upgraded past the fix,<br/>product removed,<br/>not relevant or rejected"]
 
