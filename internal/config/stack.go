@@ -165,13 +165,17 @@ var scopeNameRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9._-]*[a-z0-9])?$`)
 // OS distributions whose kernel security data OSV has.
 var OSNames = []string{"debian", "ubuntu", "rhel", "rocky", "almalinux", "sles", "opensuse-leap"}
 
+// KernelLookupOS are the distributions whose kernel stack discover can look
+// up (sources.os.kernel_lookup).
+var KernelLookupOS = []string{"debian", "ubuntu"}
+
 // StackOS is the nodes' operating system release and running kernel(s).
 type StackOS struct {
 	Name    string `yaml:"name"`    // see OSNames
 	Release string `yaml:"release"` // e.g. "13", "24.04", "9.4", "15 SP6"
 	// Kernel is the running kernel package version(s), e.g.
-	// "6.12.48 || 6.12.62" (Debian 13: uname -r up to "+"), "6.8.0-71"
-	// (Ubuntu), "5.14.0-427.13.1.el9_4" (RHEL, Rocky, AlmaLinux: uname -r
+	// "6.12.48-1 || 6.12.62-1" (Debian), "6.8.0-71.71" (Ubuntu),
+	// "5.14.0-427.13.1.el9_4" (RHEL, Rocky, AlmaLinux: uname -r
 	// without the architecture), "6.4.0-150600.23.17.1" (SUSE).
 	Kernel string `yaml:"kernel"`
 	// KernelPackage overrides the kernel package: linux (Debian, Ubuntu),
