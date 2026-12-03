@@ -5,6 +5,7 @@ make lint         # go vet + golangci-lint
 make test         # go test -race ./...
 make build
 make chart-sync   # after editing defaults/*.yaml: the chart ships copies (CI checks)
+make actionlint   # after touching .github/workflows/
 go test ./internal/output/... -update   # refresh golden files after output changes
 make triage-eval  # Claude triage regression set, real API (ANTHROPIC_API_KEY)
 ```

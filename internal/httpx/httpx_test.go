@@ -186,6 +186,32 @@ func TestBackoffCapsServerWait(t *testing.T) {
 	}
 }
 
+func TestBackoffFloorsServerWait(t *testing.T) {
+	const minWait, maxWait = 100 * time.Millisecond, 5 * time.Second
+	past := time.Now().Add(-time.Hour)
+	tests := []struct {
+		name    string
+		header  http.Header
+		attempt int
+		want    time.Duration
+	}{
+		{"Retry-After zero", http.Header{"Retry-After": {"0"}}, 0, minWait},
+		{"Retry-After date in the past", http.Header{"Retry-After": {past.UTC().Format(http.TimeFormat)}}, 0, minWait},
+		{"reset in the past", http.Header{"X-Ratelimit-Remaining": {"0"}, "X-Ratelimit-Reset": {strconv.FormatInt(past.Unix(), 10)}}, 0, minWait},
+		{"hint between min and max", http.Header{"Retry-After": {"2"}}, 0, 2 * time.Second},
+		{"hint above max", http.Header{"Retry-After": {"60"}}, 0, maxWait},
+		{"no hint", http.Header{}, 2, 4 * minWait},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			resp := &http.Response{StatusCode: http.StatusTooManyRequests, Header: tt.header}
+			if got := backoff(minWait, maxWait, tt.attempt, resp); got != tt.want {
+				t.Fatalf("backoff = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestLimiter(t *testing.T) {
 	l := NewLimiter(20 * time.Millisecond)
 	start := time.Now()

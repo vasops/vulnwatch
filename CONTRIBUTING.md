@@ -12,6 +12,7 @@ make lint         # go vet + golangci-lint
 make test         # go test -race ./...
 make build        # bin/vulnwatch
 make chart-lint   # after touching charts/ or defaults/
+make actionlint   # after touching .github/workflows/
 make security     # govulncheck + capslock
 ```
 
