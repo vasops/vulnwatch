@@ -125,6 +125,14 @@ sources:
   os:
     enabled: true
     min_epss: 0.1
+    # stack discover looks up the package and version of the nodes' kernel,
+    # which uname -r doesn't hold exactly on Debian (6.1.0-28-amd64 is
+    # 6.1.119-1) and Ubuntu (6.8.0-71-generic is 6.8.0-71.71). Without a
+    # lookup the version comes from uname -r: none for Debian 12, without the
+    # package revision for Debian 13 and Ubuntu.
+    kernel_lookup:
+      debian: https://snapshot.debian.org
+      ubuntu: https://api.launchpad.net/1.0
 
   # Vulnerable packages trivy-operator found in the running images, attached
   # to products by the catalog's images. Works only inside the cluster: the
