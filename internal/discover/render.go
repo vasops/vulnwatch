@@ -47,10 +47,20 @@ func RenderScope(res *Result, now time.Time, scope []string) ([]byte, error) {
 }
 
 // WriteNotes writes, as YAML comments, what discovery found but can't
-// watch: running images not in the catalog, catalog images without a
+// watch: the nodes' OS without a kernel version (an os: block to complete),
+// running images not in the catalog, catalog images without a
 // version tag, charts without a helm_charts mapping, and how many images
 // the ignore_images list hid.
 func WriteNotes(w io.Writer, res *Result) {
+	if o := res.OSNoKernel; o != nil {
+		fmt.Fprintf(w, "\n# The nodes run %s %s, but their kernel version is unknown (see below).\n", o.Name, o.Release)
+		fmt.Fprint(w, "# Add os: with the kernel package version (dpkg -l 'linux-image*') to watch it:\n")
+		fmt.Fprintf(w, "#   os:\n#     name: %s\n#     release: %q\n#     kernel: \"\"\n", o.Name, o.Release)
+		if o.KernelPackage != "" {
+			fmt.Fprintf(w, "#     kernel_package: %s\n", o.KernelPackage)
+		}
+		fmt.Fprintf(w, "#     criticality: %s\n", o.Criticality)
+	}
 	notes(w, "Running images not in the catalog (add a catalog entry with images: to watch them, or ignore_images):", res.Unmapped)
 	notes(w, "Catalog images whose tag holds no version (pin a version tag or add the product by hand):", res.NoVersion)
 	if len(res.UnmappedCharts) > 0 {
