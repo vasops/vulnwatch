@@ -185,6 +185,19 @@ waits for the following configured weekday. A report sent with
 schedule nor the start of the next report's window, which begins at the
 last report that was due.
 
+`sources.exploits` flags findings whose CVE has a public exploit, from
+Metasploit's `modules_metadata_base.json` and Nuclei's `cves.json`:
+
+```yaml
+sources:
+  exploits:
+    enabled: true
+    metasploit_url: https://raw.githubusercontent.com/rapid7/metasploit-framework/master/db/modules_metadata_base.json
+    nuclei_url: https://raw.githubusercontent.com/projectdiscovery/nuclei-templates/main/cves.json
+    cache_ttl: 12h   # an empty URL turns that index off
+```
+
+
 ## Environment variables
 
 | Variable                                                 | Purpose                                                                                                                                      |

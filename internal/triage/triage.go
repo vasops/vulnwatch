@@ -291,7 +291,7 @@ func (t *Triager) guard(ctx context.Context, it Item, r Result) Result {
 	}
 	if floored || r.Priority > rule.Priority || (r.Relevant == "no" && rule.Relevant != "no") {
 		logx.Audit(ctx, t.log, "triage below the rules", "key", it.Key(), "rule_priority", rule.Priority,
-			"llm_priority", r.Priority, "llm_relevant", r.Relevant, "floored", floored, "kev", f.KEV, "cvss", f.CVSS)
+			"llm_priority", r.Priority, "llm_relevant", r.Relevant, "floored", floored, "kev", f.KEV, "public_exploit", f.PublicExploit, "cvss", f.CVSS)
 	}
 	return r
 }
@@ -477,7 +477,8 @@ func exploited(f finding.Finding, p catalog.Product) bool {
 }
 
 // Deterministic computes the rule-based priority from CVSS, KEV and SSVC
-// exploitation, EPSS, exposure, criticality and the version match. Unless
+// exploitation, EPSS, a public exploit, exposure, criticality and the
+// version match. A public exploit only raises a priority, like EPSS. Unless
 // exploited, a finding that may not affect our version (match unknown) is at
 // most P2. Used as the fallback ("not triaged") result.
 func Deterministic(it Item) Result {
@@ -506,7 +507,7 @@ func Deterministic(it Item) Result {
 		prio = "P4"
 	}
 	if f.Match != string(match.NotAffected) {
-		if f.EPSS >= EPSSHigh || f.SSVCExploitation == ssvcPoC {
+		if f.EPSS >= EPSSHigh || f.SSVCExploitation == ssvcPoC || f.PublicExploit {
 			raised := "P2"
 			if important && affected {
 				raised = "P1"
@@ -538,7 +539,7 @@ func Deterministic(it Item) Result {
 		Relevant:  relevant,
 		Priority:  prio,
 		Summary:   cmp.Or(f.Title, f.ID),
-		Reasoning: fmt.Sprintf("Rule-based: CVSS %.1f, KEV %v, SSVC exploitation %s, EPSS %.2f, exposure %s, criticality %s, match %s%s.", f.CVSS, f.KEV, cmp.Or(f.SSVCExploitation, "n/a"), f.EPSS, p.Exposure, p.Criticality, cmp.Or(f.Match, "unknown"), imageNote(f)),
+		Reasoning: fmt.Sprintf("Rule-based: CVSS %.1f, KEV %v, public exploit %v, SSVC exploitation %s, EPSS %.2f, exposure %s, criticality %s, match %s%s.", f.CVSS, f.KEV, f.PublicExploit, cmp.Or(f.SSVCExploitation, "n/a"), f.EPSS, p.Exposure, p.Criticality, cmp.Or(f.Match, "unknown"), imageNote(f)),
 		Action:    action,
 		Method:    MethodFallback,
 	}
