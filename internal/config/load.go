@@ -439,6 +439,9 @@ func (c *Config) Validate() error {
 		errs = append(errs, err)
 	}
 	for _, g := range SortedKeys(c.IgnoreImages) {
+		if strings.TrimSpace(g) == "" {
+			add("ignore_images: a group needs a name")
+		}
 		for i, img := range c.IgnoreImages[g] {
 			r := imageref.Parse(img)
 			switch {
