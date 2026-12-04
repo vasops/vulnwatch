@@ -560,7 +560,7 @@ func Run(ctx context.Context, o Options) (*report.Report, error) {
 		if b := summaries[f.Product]; b != nil {
 			b.Checked++
 		}
-		if p := byName[f.Product]; f.CVSS > 0 && f.CVSS < p.MinCVSS && !f.KEV && !f.PublicExploit {
+		if p := byName[f.Product]; f.CVSS > 0 && f.CVSS < p.MinCVSS && !f.KEV {
 			below++
 			continue
 		}
@@ -1300,7 +1300,7 @@ func openItem(p catalog.Product, id string, d state.Detail, firstReported time.T
 	if d.Method == triage.MethodLLM && d.Relevant == "no" {
 		return report.OpenItem{}, openDropped
 	}
-	if f.CVSS > 0 && f.CVSS < p.MinCVSS && !f.KEV && !f.PublicExploit {
+	if f.CVSS > 0 && f.CVSS < p.MinCVSS && !f.KEV {
 		return report.OpenItem{}, openDropped
 	}
 	res := match.Match(p.Constraint, f.Affected, f.AffectedVersions)

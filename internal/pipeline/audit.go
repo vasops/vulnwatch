@@ -107,7 +107,7 @@ func Audit(ctx context.Context, srcs []sources.Source, enr []sources.Enricher, p
 		r.Checked++
 		noData := !f.HasVersionData()
 		switch {
-		case f.CVSS > 0 && f.CVSS < p.MinCVSS && !f.KEV && !f.PublicExploit:
+		case f.CVSS > 0 && f.CVSS < p.MinCVSS && !f.KEV:
 			r.BelowThreshold++
 			continue
 		case f.Match == string(match.NotAffected):
