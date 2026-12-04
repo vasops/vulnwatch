@@ -476,6 +476,27 @@ func exploited(f finding.Finding, p catalog.Product) bool {
 	return f.KEV || (important && f.SSVCExploitation == ssvcActive)
 }
 
+// raisedBySignal is the priority a raise-only signal lifts a finding to, or
+// "": an EPSS of EPSSHigh or more, a public exploit, or SSVC exploitation
+// "poc". They count only for a finding tied to what we run (see
+// finding.WeighsSignals): a feed entry without versions stays where its
+// score puts it. P1 needs an affected version on an important product, and
+// for "poc" alone a score of 7 or more: CISA sets it for any published proof
+// of concept.
+func raisedBySignal(f finding.Finding, important bool, score float64) string {
+	if !f.WeighsSignals() {
+		return ""
+	}
+	strong := f.EPSS >= EPSSHigh || f.PublicExploit
+	if !strong && f.SSVCExploitation != ssvcPoC {
+		return ""
+	}
+	if important && f.Match == string(match.Affected) && (strong || score >= 7) {
+		return "P1"
+	}
+	return "P2"
+}
+
 // Deterministic computes the rule-based priority from CVSS, KEV and SSVC
 // exploitation, EPSS, a public exploit, exposure, criticality and the
 // version match. A public exploit only raises a priority, like EPSS. Unless
@@ -507,11 +528,7 @@ func Deterministic(it Item) Result {
 		prio = "P4"
 	}
 	if f.Match != string(match.NotAffected) {
-		if f.EPSS >= EPSSHigh || f.SSVCExploitation == ssvcPoC || f.PublicExploit {
-			raised := "P2"
-			if important && affected {
-				raised = "P1"
-			}
+		if raised := raisedBySignal(f, important, score); raised != "" {
 			prio = min(prio, raised)
 		}
 		if !exploited(f, p) && !affected {

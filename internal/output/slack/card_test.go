@@ -2,6 +2,7 @@ package slack
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -68,6 +69,33 @@ func TestCardShowsRedHat(t *testing.T) {
 	for _, want := range []string{"CVSS 9.8\nRed Hat: important", "_Red Hat:_ Only with the &lt;admin&gt; console exposed."} {
 		if !strings.Contains(got, want) {
 			t.Errorf("card lacks %q:\n%s", want, got)
+		}
+	}
+}
+
+// The card says CISA's SSVC exploitation state under Exploitation: it is
+// why the rules raised a finding with a medium score and a low EPSS.
+func TestCardShowsSSVC(t *testing.T) {
+	for ssvc, want := range map[string]string{
+		"poc":    "public proof of concept (cisa ssvc)",
+		"active": "exploited in the wild (cisa ssvc)",
+		"none":   "no known exploitation",
+		"":       "no known exploitation",
+	} {
+		b, err := json.Marshal(alertCard(card{
+			id: "CVE-2026-1", title: "t", product: "rabbitmq", constraint: "4.1.3", severity: "medium", cvss: 5.7,
+			ssvc: ssvc, fixed: []string{"4.1.17"}, match: "affected", note: "new",
+		}, "", 3000))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var blocks []map[string]any
+		if err := json.Unmarshal(b, &blocks); err != nil {
+			t.Fatal(err)
+		}
+		got := strings.ToLower(blockText(blocks))
+		if !strings.Contains(got, "*exploitation*\n"+want) {
+			t.Errorf("SSVC %q: want %q under Exploitation:\n%s", ssvc, want, got)
 		}
 	}
 }

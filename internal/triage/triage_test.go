@@ -21,7 +21,7 @@ import (
 func item(id, product, matchStatus string, cvss float64, kev bool, exposure string) Item {
 	c, _ := match.ParseConstraint("26.x")
 	return Item{
-		Finding: finding.Finding{ID: id, Product: product, Title: "t " + id, CVSS: cvss, KEV: kev, Match: matchStatus, Fixed: []string{"26.1.4"}},
+		Finding: finding.Finding{ID: id, Product: product, Title: "t " + id, CVSS: cvss, KEV: kev, Match: matchStatus, Affected: []finding.Range{{Fixed: "26.1.4"}}, Fixed: []string{"26.1.4"}},
 		Product: catalog.Product{Name: product, Constraint: c, Exposure: exposure, Criticality: "medium"},
 	}
 }
@@ -430,6 +430,8 @@ func TestDeterministicSSVC(t *testing.T) {
 		{"poc affected high criticality", "affected", "poc", "internal", "high", "P1", 7.5},
 		{"poc affected internal: P3 to P2", "affected", "poc", "internal", "medium", "P2", 7.5},
 		{"poc affected internal: P4 to P2", "affected", "poc", "internal", "medium", "P2", 2},
+		{"poc affected internet, medium score: P2", "affected", "poc", "internet", "medium", "P2", 6.9},
+		{"poc affected high criticality, medium score: P2", "affected", "poc", "internal", "high", "P2", 5},
 		{"poc unknown internet: capped", "unknown", "poc", "internet", "medium", "P2", 5},
 		{"poc never lowers a P1", "affected", "poc", "internet", "medium", "P1", 9.8},
 		{"poc not affected", "not_affected", "poc", "internet", "high", "P4", 9.8},

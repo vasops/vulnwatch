@@ -197,6 +197,13 @@ func (f *Finding) HasVersionData() bool {
 	return slices.ContainsFunc(f.Affected, func(r Range) bool { return !r.AllVersions() })
 }
 
+// WeighsSignals reports whether a signal that only raises a priority (EPSS,
+// a public exploit, SSVC exploitation "poc") says something about the
+// finding: only when version data, or a package in a running image, ties the
+// advisory to what we run. An entry of a feed without versions would
+// otherwise be raised for every version and never clear.
+func (f *Finding) WeighsSignals() bool { return f.HasVersionData() || f.InImage() }
+
 // TagSource records which source reported the version data of a finding
 // fresh from one source, so the match can still tell the sources apart once
 // Dedup merged them: every range gets the source, and every listed affected
