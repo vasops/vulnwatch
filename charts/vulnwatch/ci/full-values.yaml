@@ -17,6 +17,10 @@ configOverride:
 sourcesOverride:
   catalog:
     mariadb: { enabled: false }
+  helm_charts:
+    example: { keycloak: appVersion }
+  ignore_images:
+    own: ["registry.example.com/**"]
 env:
   SLACK_CHANNEL: C0123456789
 secrets:
