@@ -1,6 +1,7 @@
 package finding
 
 import (
+	"encoding/json"
 	"slices"
 	"testing"
 	"time"
@@ -176,6 +177,49 @@ func TestChanges(t *testing.T) {
 				t.Fatalf("got %v, want %d changes", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestSSVCExploitationChanges(t *testing.T) {
+	base := (&Finding{Severity: SeverityMedium}).Snapshot()
+	for _, value := range []string{"poc", "active"} {
+		cur := (&Finding{Severity: SeverityMedium, SSVCExploitation: value}).Snapshot()
+		if cur.SSVCExploitation == nil || *cur.SSVCExploitation != value || !slices.Equal(Changes(base, cur), []string{"SSVC exploitation rose from unknown to " + value}) {
+			t.Fatalf("SSVC %s: snapshot %+v, changes %v", value, cur, Changes(base, cur))
+		}
+	}
+	poc := (&Finding{SSVCExploitation: "poc"}).Snapshot()
+	active := (&Finding{SSVCExploitation: "active"}).Snapshot()
+	if got := Changes(poc, active); !slices.Equal(got, []string{"SSVC exploitation rose from poc to active"}) {
+		t.Fatalf("active SSVC not reported: %v", got)
+	}
+	if got := Changes(poc, (&Finding{}).Snapshot()); len(got) != 0 {
+		t.Fatalf("lowered SSVC reported: %v", got)
+	}
+}
+
+func TestLegacySnapshotWithoutSSVC(t *testing.T) {
+	const encoded = `{"severity":"high","cvss":7.5,"kev":false,"fixed":null,"match":"affected"}`
+	var old Snapshot
+	if err := json.Unmarshal([]byte(encoded), &old); err != nil {
+		t.Fatal(err)
+	}
+	if old.SSVCExploitation != nil {
+		t.Fatalf("legacy snapshot has SSVC: %+v", old)
+	}
+	for _, value := range []string{"poc", "active"} {
+		cur := (&Finding{Severity: SeverityHigh, CVSS: 7.5, Match: "affected", SSVCExploitation: value}).Snapshot()
+		if got := Changes(old, cur); len(got) != 0 {
+			t.Fatalf("legacy snapshot reported %s: %v", value, got)
+		}
+	}
+	b, err := json.Marshal(old)
+	if err != nil || string(b) != encoded {
+		t.Fatalf("legacy snapshot encoding changed: %v %s", err, b)
+	}
+	cur := (&Finding{Severity: SeverityHigh, CVSS: 7.5, Match: "affected"}).Snapshot()
+	if old.Hash() == cur.Hash() {
+		t.Fatal("new snapshot does not record empty SSVC")
 	}
 }
 

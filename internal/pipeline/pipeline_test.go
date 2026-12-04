@@ -3,6 +3,7 @@ package pipeline
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -815,6 +816,191 @@ func TestFailedSourceKeepsItsWindow(t *testing.T) {
 	}
 	if w, err := e.store.SourceWindows(ctx); err != nil || len(w) != 0 {
 		t.Fatalf("osv caught up, its window is cleared: %v %v", w, err)
+	}
+}
+
+func TestLoweredSeverityUpdatesStateAndLaterRaiseReports(t *testing.T) {
+	e := setup(t)
+	e.src[2].(*fakeSource).err = nil
+	kc := &e.src[0].(*fakeSource).fs[0]
+	kc.CVSS, kc.Severity = 7.5, "high"
+	if rep, err := e.run(t, nil); err != nil || rep.Total() != 1 {
+		t.Fatalf("first run: %v %+v", err, rep)
+	}
+	stored := func() *state.Prior {
+		t.Helper()
+		p, err := e.store.Lookup(context.Background(), "keycloak", []string{"CVE-2026-1"})
+		if err != nil || p == nil || p.Detail == nil {
+			t.Fatalf("lookup: %v %+v", err, p)
+		}
+		return p
+	}
+	first := stored().FirstReported
+
+	e.now = e.now.Add(24 * time.Hour)
+	kc.CVSS, kc.Severity, kc.Modified = 5.0, "medium", e.now
+	if _, err := e.run(t, func(o *Options) { o.DryRun = true }); err != nil {
+		t.Fatal(err)
+	}
+	if p := stored(); p.Snapshot.CVSS != 7.5 || p.Detail.Finding.CVSS != 7.5 {
+		t.Fatalf("dry run wrote state: %+v", p.Snapshot)
+	}
+
+	rep, err := e.run(t, nil)
+	if err != nil || !rep.Empty() {
+		t.Fatalf("lowered severity reported: %v %+v", err, rep.Items())
+	}
+	if len(rep.Open) != 1 || rep.Open[0].CVSS != 5.0 {
+		t.Fatalf("still open shows the stale score: %+v", rep.Open)
+	}
+	p := stored()
+	if p.Snapshot.CVSS != 5.0 || p.Snapshot.Severity != "medium" || p.Detail.Finding.CVSS != 5.0 || p.Detail.Finding.Severity != "medium" || !p.FirstReported.Equal(first) {
+		t.Fatalf("stored %+v, first %v (was %v)", p.Snapshot, p.FirstReported, first)
+	}
+
+	e.now = e.now.Add(24 * time.Hour)
+	kc.CVSS, kc.Severity, kc.Modified = 7.5, "high", e.now
+	rep, err = e.run(t, nil)
+	if err != nil || rep.Total() != 1 || !strings.Contains(rep.Items()[0].Change, "severity raised from medium to high") {
+		t.Fatalf("raise: %v %+v", err, rep.Items())
+	}
+}
+
+func TestExistingFindingSSVCPoCArrival(t *testing.T) {
+	e := setup(t)
+	e.src[2].(*fakeSource).err = nil
+	kc := &e.src[0].(*fakeSource).fs[0]
+	if rep, err := e.run(t, nil); err != nil || rep.Total() != 1 {
+		t.Fatalf("first run: %v %+v", err, rep)
+	}
+	e.now = e.now.Add(24 * time.Hour)
+	kc.SSVCExploitation, kc.Modified = "poc", e.now
+	rep, err := e.run(t, nil)
+	if err != nil || rep.Total() != 1 || !strings.Contains(rep.Items()[0].Change, "SSVC exploitation rose from unknown to poc") {
+		t.Fatalf("PoC arrival: %v %+v", err, rep.Items())
+	}
+	p, err := e.store.Lookup(context.Background(), "keycloak", []string{"CVE-2026-1"})
+	if err != nil || p == nil || (p.Snapshot.SSVCExploitation == nil || *p.Snapshot.SSVCExploitation != "poc") || p.Detail.Finding.SSVCExploitation != "poc" {
+		t.Fatalf("stored SSVC: %v %+v", err, p)
+	}
+	e.now = e.now.Add(24 * time.Hour)
+	kc.SSVCExploitation, kc.Modified = "", e.now
+	rep, err = e.run(t, nil)
+	if err != nil || !rep.Empty() {
+		t.Fatalf("lowered SSVC reported: %v %+v", err, rep.Items())
+	}
+	p, err = e.store.Lookup(context.Background(), "keycloak", []string{"CVE-2026-1"})
+	if err != nil || p == nil || (p.Snapshot.SSVCExploitation == nil || *p.Snapshot.SSVCExploitation != "") || p.Detail.Finding.SSVCExploitation != "" {
+		t.Fatalf("lowered SSVC not stored: %v %+v", err, p)
+	}
+}
+
+func TestExistingFindingSSVCNoneArrival(t *testing.T) {
+	e := setup(t)
+	e.src[2].(*fakeSource).err = nil
+	kc := &e.src[0].(*fakeSource).fs[0]
+	if rep, err := e.run(t, nil); err != nil || rep.Total() != 1 {
+		t.Fatalf("first run: %v %+v", err, rep)
+	}
+	e.now = e.now.Add(24 * time.Hour)
+	kc.SSVCExploitation, kc.Modified = "none", e.now
+	rep, err := e.run(t, nil)
+	if err != nil || !rep.Empty() {
+		t.Fatalf("none arrival reported: %v %+v", err, rep.Items())
+	}
+	p, err := e.store.Lookup(context.Background(), "keycloak", []string{"CVE-2026-1"})
+	if err != nil || p == nil || p.Snapshot.SSVCExploitation == nil || *p.Snapshot.SSVCExploitation != "none" || p.Detail.Finding.SSVCExploitation != "none" {
+		t.Fatalf("none not stored: %v %+v", err, p)
+	}
+	e.now = e.now.Add(24 * time.Hour)
+	kc.SSVCExploitation, kc.Modified = "poc", e.now
+	rep, err = e.run(t, nil)
+	if err != nil || rep.Total() != 1 || !strings.Contains(rep.Items()[0].Change, "SSVC exploitation rose from none to poc") {
+		t.Fatalf("PoC arrival: %v %+v", err, rep.Items())
+	}
+}
+
+func TestLegacySnapshotSSVCBaseline(t *testing.T) {
+	for _, tc := range []struct {
+		name, stored, current string
+		noDetail              bool
+		reported              bool
+	}{
+		{"unchanged poc", "poc", "poc", false, false},
+		{"empty to active", "", "active", false, true},
+		{"none to active", "none", "active", false, true},
+		{"no detail", "", "active", true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := setup(t)
+			e.src[2].(*fakeSource).err = nil
+			kc := &e.src[0].(*fakeSource).fs[0]
+			kc.SSVCExploitation = tc.stored
+			if rep, err := e.run(t, nil); err != nil || rep.Total() != 1 {
+				t.Fatalf("first run: %v %+v", err, rep)
+			}
+			p, err := e.store.Lookup(context.Background(), "keycloak", []string{"CVE-2026-1"})
+			if err != nil || p == nil {
+				t.Fatalf("lookup: %v %+v", err, p)
+			}
+			legacy := p.Snapshot
+			legacy.SSVCExploitation = nil
+			encoded, err := json.Marshal(legacy)
+			if err != nil {
+				t.Fatal(err)
+			}
+			db, err := sql.Open("sqlite", e.dbPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			if _, err := db.Exec(`UPDATE reported SET snapshot = ?, hash = ? WHERE product = ? AND id = ?`, string(encoded), legacy.Hash(), "keycloak", "CVE-2026-1"); err != nil {
+				t.Fatal(err)
+			}
+			if tc.noDetail {
+				if _, err := db.Exec(`UPDATE reported SET detail = NULL WHERE product = ? AND id = ?`, "keycloak", "CVE-2026-1"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			e.now = e.now.Add(24 * time.Hour)
+			kc.SSVCExploitation, kc.Modified = tc.current, e.now
+			rep, err := e.run(t, nil)
+			if err != nil || rep.Total() != map[bool]int{false: 0, true: 1}[tc.reported] {
+				t.Fatalf("legacy SSVC report: %v %+v", err, rep.Items())
+			}
+			if tc.reported && !strings.Contains(rep.Items()[0].Change, "SSVC exploitation rose") {
+				t.Fatalf("missing SSVC rise: %+v", rep.Items())
+			}
+			if !tc.noDetail {
+				p, err = e.store.Lookup(context.Background(), "keycloak", []string{"CVE-2026-1"})
+				if err != nil || p == nil || p.Snapshot.SSVCExploitation == nil || *p.Snapshot.SSVCExploitation != tc.current || p.Detail.Finding.SSVCExploitation != tc.current {
+					t.Fatalf("legacy SSVC not stored: %v %+v", err, p)
+				}
+			}
+		})
+	}
+}
+
+func TestScoreOnlyRiseIsQuiet(t *testing.T) {
+	e := setup(t)
+	e.src[2].(*fakeSource).err = nil
+	kc := &e.src[0].(*fakeSource).fs[0]
+	if rep, err := e.run(t, nil); err != nil || rep.Total() != 1 {
+		t.Fatalf("first run: %v %+v", err, rep)
+	}
+	e.now = e.now.Add(24 * time.Hour)
+	kc.CVSS, kc.Modified = 7.5, e.now
+	if rep, err := e.run(t, nil); err != nil || !rep.Empty() {
+		t.Fatalf("score lowered: %v %+v", err, rep.Items())
+	}
+	e.now = e.now.Add(24 * time.Hour)
+	kc.CVSS, kc.Modified = 8.1, e.now
+	if rep, err := e.run(t, nil); err != nil || !rep.Empty() {
+		t.Fatalf("score-only rise reported: %v %+v", err, rep.Items())
+	}
+	p, err := e.store.Lookup(context.Background(), "keycloak", []string{"CVE-2026-1"})
+	if err != nil || p == nil || p.Snapshot.CVSS != 8.1 {
+		t.Fatalf("stored score: %v %+v", err, p)
 	}
 }
 

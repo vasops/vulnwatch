@@ -442,18 +442,19 @@ func merge(group []Finding) Finding {
 
 // Snapshot holds the fields whose change makes a finding worth re-reporting.
 type Snapshot struct {
-	Severity string   `json:"severity"`
-	CVSS     float64  `json:"cvss"`
-	KEV      bool     `json:"kev"`
-	Fixed    []string `json:"fixed"`
-	Match    string   `json:"match"`
+	Severity         string   `json:"severity"`
+	CVSS             float64  `json:"cvss"`
+	KEV              bool     `json:"kev"`
+	Fixed            []string `json:"fixed"`
+	Match            string   `json:"match"`
+	SSVCExploitation *string  `json:"ssvc_exploitation,omitempty"`
 }
 
 // Snapshot returns the material state of the finding.
 func (f *Finding) Snapshot() Snapshot {
 	fixed := slices.Clone(f.Fixed)
 	slices.Sort(fixed)
-	return Snapshot{Severity: f.Severity, CVSS: f.CVSS, KEV: f.KEV, Fixed: fixed, Match: f.Match}
+	return Snapshot{Severity: f.Severity, CVSS: f.CVSS, KEV: f.KEV, Fixed: fixed, Match: f.Match, SSVCExploitation: &f.SSVCExploitation}
 }
 
 // Hash is a stable content hash of the snapshot.
@@ -470,6 +471,9 @@ func Changes(prev, cur Snapshot) []string {
 	var out []string
 	if SeverityRank(cur.Severity) > SeverityRank(prev.Severity) {
 		out = append(out, fmt.Sprintf("severity raised from %s to %s", prev.Severity, cur.Severity))
+	}
+	if prev.SSVCExploitation != nil && cur.SSVCExploitation != nil && SSVCExploitationRank(*cur.SSVCExploitation) >= SSVCExploitationRank("poc") && SSVCExploitationRank(*cur.SSVCExploitation) > SSVCExploitationRank(*prev.SSVCExploitation) {
+		out = append(out, fmt.Sprintf("SSVC exploitation rose from %s to %s", cmp.Or(*prev.SSVCExploitation, "unknown"), *cur.SSVCExploitation))
 	}
 	if cur.KEV && !prev.KEV {
 		out = append(out, "added to CISA KEV")

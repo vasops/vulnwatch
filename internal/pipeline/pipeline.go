@@ -548,6 +548,7 @@ func Run(ctx context.Context, o Options) (*report.Report, error) {
 		history []historic
 		retry   []historic // unchanged, but Claude still owes a verdict
 	)
+	var quiet []state.Record
 	unchanged := 0
 	for _, f := range kept {
 		prior, err := o.Store.Lookup(ctx, f.Product, f.IDs())
@@ -577,7 +578,11 @@ func Run(ctx context.Context, o Options) (*report.Report, error) {
 			todo = append(todo, pending{f: f, first: now})
 			continue
 		}
-		changes := finding.Changes(prior.Snapshot, f.Snapshot())
+		previous := prior.Snapshot
+		if previous.SSVCExploitation == nil && prior.Detail != nil {
+			previous.SSVCExploitation = &prior.Detail.Finding.SSVCExploitation
+		}
+		changes := finding.Changes(previous, f.Snapshot())
 		// The base is the EPSS stored with the last report, not the snapshot:
 		// a snapshot field would re-report every finding already above it.
 		if d := prior.Detail; d != nil && !prior.Snapshot.KEV && !d.Finding.KEV && !f.KEV &&
@@ -588,6 +593,12 @@ func Run(ctx context.Context, o Options) (*report.Report, error) {
 			unchanged++
 			if prior.Detail != nil && prior.Detail.Untriaged && f.Match != string(match.NotAffected) {
 				retry = append(retry, historic{f, prior})
+			}
+			if prior.Detail != nil && prior.Hash != f.Snapshot().Hash() {
+				d := *prior.Detail
+				d.Finding = state.NewDetail(f, "", "", "", "").Finding
+				d.Finding.EPSS, d.Finding.EPSSPercentile = prior.Detail.Finding.EPSS, prior.Detail.Finding.EPSSPercentile
+				quiet = append(quiet, state.Record{Product: f.Product, ID: prior.ID, IDs: f.IDs(), Snapshot: f.Snapshot(), Detail: d})
 			}
 			continue
 		}
@@ -715,6 +726,16 @@ func Run(ctx context.Context, o Options) (*report.Report, error) {
 	if err != nil {
 		return nil, fmt.Errorf("state: still open: %w", err)
 	}
+	quiet = slices.DeleteFunc(quiet, func(r state.Record) bool { return reportedNow[r.Product+"/"+r.ID] })
+	quietDetail := make(map[string]state.Detail, len(quiet))
+	for _, r := range quiet {
+		quietDetail[r.Product+"/"+r.ID] = r.Detail
+	}
+	for i, rp := range reported {
+		if d, ok := quietDetail[rp.Product+"/"+rp.ID]; ok {
+			reported[i].Detail = d
+		}
+	}
 	open, openUnknown, err := stillOpen(ctx, o.Store, reported, byName, reportedNow, img, cl, o.Log)
 	if err != nil {
 		return nil, fmt.Errorf("state: still open: %w", err)
@@ -781,7 +802,7 @@ func Run(ctx context.Context, o Options) (*report.Report, error) {
 		o.Log.Info("dry run: state not updated")
 		return &rep, triageErr
 	}
-	recs := make([]state.Record, 0, len(todo)+len(historyRecs)+len(retryRecs))
+	recs := make([]state.Record, 0, len(todo)+len(historyRecs)+len(retryRecs)+len(quiet))
 	for i, t := range todo {
 		r := results[items[i].Key()]
 		recs = append(recs, state.Record{
@@ -791,6 +812,7 @@ func Run(ctx context.Context, o Options) (*report.Report, error) {
 	}
 	recs = append(recs, historyRecs...)
 	recs = append(recs, retryRecs...)
+	recs = append(recs, quiet...)
 	var done []state.Baseline
 	for _, p := range baseProducts {
 		if full.Failed[p.Key()] {
