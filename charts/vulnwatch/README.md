@@ -20,7 +20,7 @@ The chart is published with every release (chart version = app version):
 
 ```sh
 helm install vulnwatch oci://ghcr.io/vasops/charts/vulnwatch \
-  --version 0.1.0 -n vulnwatch --create-namespace -f values.yaml
+  --version <version> -n vulnwatch --create-namespace -f values.yaml
 ```
 
 What it creates:
@@ -97,7 +97,7 @@ metrics:
 | `metrics.prometheusRule.enabled` / `labels`                       | `false` / `{}`                                                 | alert rules; add labels your Prometheus selects on                                                                                                                                                                                                                                                               |
 | `metrics.prometheusRule.maxRunAgeHours`                           | `26`                                                           | alert when no run succeeded for this long                                                                                                                                                                                                                                                                        |
 | `metrics.prometheusRule.inventoryMaxAgeDays`                      | `30`                                                           | alert when a stack's `generated_at` (written by `stack discover` / `stack merge`) is older than this many days                                                                                                                                                                                                   |
-| `metrics.prometheusRule.findingAlerts`                            | `true`                                                         | alerts for open P1, KEV and public exploit findings                                                                                                                                                                                                                                                                          |
+| `metrics.prometheusRule.findingAlerts`                            | `true`                                                         | alerts for open P1, KEV and public exploit findings                                                                                                                                                                                                                                                              |
 | `networkPolicy.enabled`                                           | `false`                                                        | egress only: DNS, HTTPS, Pushgateway port, and with `trivy.enabled` the API server                                                                                                                                                                                                                               |
 | `networkPolicy.apiServerPorts`                                    | `[443, 6443]`                                                  | API ports allowed with `trivy.enabled` (service port and, after DNAT, the API server's)                                                                                                                                                                                                                          |
 | `networkPolicy.pinDNS` / `dnsPeers`                               | `false` / kube-dns in kube-system                              | DNS only to these peers; always with `cilium.enabled`                                                                                                                                                                                                                                                            |
@@ -137,7 +137,8 @@ Two **dashboards** (one ConfigMap):
   in the selected period (and when), open findings per product with the
   version we run and the version to upgrade to, every open finding with when
   it was first reported and its NVD and GitHub links (tables mark KEV and
-  public exploit findings in their own columns), trends and source health.
+  public exploit findings and CISA's SSVC exploitation state in their own
+  columns), trends and source health.
   The status row counts open KEV and public exploit findings in two panels.
   Tenant, environment, product and priority filters apply.
 
