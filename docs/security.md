@@ -32,9 +32,10 @@ threat model is in [`threat-model.md`](threat-model.md).
   `-mod=readonly`; govulncheck (blocking, and daily); capslock, which fails
   when the binary gains a capability (`make capslock-baseline` after review);
   fuzzing of every parser in a scheduled workflow; Trivy on the sources and
-  on the pushed image (HIGH/CRITICAL with a fix block the chart release);
+  on the built image (HIGH/CRITICAL with a fix block the push and the chart release);
   Renovate; a CycloneDX SBOM per image; keyless cosign signatures on the
-  release image, its SBOM attestation and the chart.
+  release image, its SBOM attestation and the chart; build
+  provenance attestations for the image and the binaries.
 
 ```sh
 make security            # govulncheck + capslock
@@ -60,6 +61,18 @@ cosign verify-blob checksums.txt --bundle checksums.txt.sigstore.json \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   --certificate-identity-regexp '^https://github\.com/vasops/vulnwatch/\.github/workflows/ci\.yml@refs/tags/v'
 sha256sum --check --ignore-missing checksums.txt
+```
+
+Build provenance (which workflow run built it, from which commit) is attested
+for the image and for every binary; verify it with the GitHub CLI:
+
+```sh
+gh attestation verify oci://ghcr.io/vasops/vulnwatch:X.Y.Z --repo vasops/vulnwatch \
+  --signer-workflow vasops/vulnwatch/.github/workflows/ci.yml \
+  --source-ref refs/tags/vX.Y.Z
+gh attestation verify vulnwatch_vX.Y.Z_linux_amd64 --repo vasops/vulnwatch \
+  --signer-workflow vasops/vulnwatch/.github/workflows/ci.yml \
+  --source-ref refs/tags/vX.Y.Z
 ```
 
 To report a vulnerability in vulnwatch itself, see [`SECURITY.md`](../SECURITY.md).

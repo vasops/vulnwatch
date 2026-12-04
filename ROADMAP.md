@@ -61,8 +61,6 @@ tool built for that (see Integrations).
 
 - **More platforms:** linux/arm64 images, and linux/arm64 and darwin/amd64
   binaries.
-- **Build provenance:** SLSA provenance attestations for the image and the
-  binaries, next to the cosign signatures.
 - **Easier install:** a Homebrew formula or an install script instead of a
   manual download.
 

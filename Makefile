@@ -17,6 +17,7 @@ FUZZTIME      ?= 60s
 IMAGE         ?= vulnwatch:$(VERSION)
 PLATFORM      ?= linux/amd64
 DOCKER        ?= docker
+ALPINE_IMAGE  ?= alpine:3.22
 
 .PHONY: all lint test build run-dry docker chart-sync chart-check chart-lint version-check clean \
 	actionlint vulncheck capslock capslock-baseline fuzz security landlock-selftest triage-eval
@@ -51,7 +52,7 @@ fuzz:
 # the test process itself, so it doesn't run in make test).
 landlock-selftest:
 	GOOS=linux CGO_ENABLED=0 go test -c -o bin/sandbox.test ./internal/sandbox
-	$(DOCKER) run --rm --user 65532:65532 -e VULNWATCH_LANDLOCK_SELFTEST=1 -v $(CURDIR)/bin:/t:ro alpine:3.22 \
+	$(DOCKER) run --rm --user 65532:65532 -e VULNWATCH_LANDLOCK_SELFTEST=1 -v $(CURDIR)/bin:/t:ro $(ALPINE_IMAGE) \
 		/t/sandbox.test -test.run TestEnforced -test.v
 
 # Claude triage regression set against the real API (ANTHROPIC_API_KEY;

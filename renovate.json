@@ -3,7 +3,8 @@
   "extends": ["config:recommended", ":semanticCommitTypeAll(chore)", "docker:pinDigests", "helpers:pinGitHubActionDigests"],
   "labels": ["dependencies"],
   "postUpdateOptions": ["gomodTidy", "gomodUpdateImportPaths"],
-  "vulnerabilityAlerts": { "enabled": true, "labels": ["security"] },
+  "minimumReleaseAge": "7 days",
+  "vulnerabilityAlerts": { "enabled": true, "labels": ["security"], "minimumReleaseAge": "0 days" },
   "osvVulnerabilityAlerts": true,
   "packageRules": [
     {
@@ -17,6 +18,17 @@
       "matchDepNames": ["go", "golang"],
       "matchUpdateTypes": ["major", "minor", "patch", "digest"],
       "groupName": "go toolchain"
+    },
+    {
+      "description": "Pins and digest updates wait for approval in the dependency dashboard. Placed after the go toolchain rule so it also holds for the golang digests, which stay grouped",
+      "matchUpdateTypes": ["pinDigest", "digest"],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "Docker pins and digests are not held by the release-age cooldown when the registry provides no release timestamp",
+      "matchDatasources": ["docker"],
+      "matchUpdateTypes": ["pinDigest", "digest"],
+      "minimumReleaseAgeBehaviour": "timestamp-optional"
     },
     {
       "description": "vulnwatch's own image in the chart: the tag follows appVersion (empty) and releases set it, so no pinning (it would render vulnwatch:@sha256:...) and no updates",
@@ -39,6 +51,15 @@
         "go run (?<depName>[^@\\s]+?)(?:/cmd/[^@\\s]+)?@(?<currentValue>v[0-9][^\\s\"]*)"
       ],
       "datasourceTemplate": "go"
+    },
+    {
+      "description": "Container images in Makefile variables (NAME ?= image:tag)",
+      "customType": "regex",
+      "managerFilePatterns": ["/^Makefile$/"],
+      "matchStrings": [
+        "[A-Z_]+_IMAGE\\s*\\?=\\s*(?<depName>[^:\\s@]+):(?<currentValue>[^\\s@]+)(?:@(?<currentDigest>sha256:[a-f0-9]+))?"
+      ],
+      "datasourceTemplate": "docker"
     }
   ]
 }

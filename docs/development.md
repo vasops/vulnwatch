@@ -83,5 +83,9 @@ Between releases the version is `vX.Y.Z-dev` and `main` builds are
 2. Tag that commit and push the tag: `git tag vX.Y.Z && git push origin vX.Y.Z`.
    The `ci` workflow publishes the image `ghcr.io/vasops/vulnwatch:X.Y.Z` and
    the chart `oci://ghcr.io/vasops/charts/vulnwatch` `X.Y.Z`, signs both and
-   creates the GitHub release with the binaries.
+   creates the GitHub release with the binaries. A tag is built once: the
+   image is scanned before it is pushed, and re-running a tag whose GitHub
+   release is published fails in the `version`, `push-image` and `release-chart`
+   jobs; to redo a release, delete the GitHub release first (the image and
+   chart tags are pushed again), or cut a new patch version.
 3. Set the next `-dev` version in both files.
