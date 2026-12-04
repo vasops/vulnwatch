@@ -6,7 +6,7 @@ COMMIT        ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
 DATE          ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 LDFLAGS       := -s -w -X $(PKG)/version.Version=$(VERSION) -X $(PKG)/version.Commit=$(COMMIT) -X $(PKG)/version.Date=$(DATE)
 GOLANGCI      ?= go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
-GOVULNCHECK   ?= go run golang.org/x/vuln/cmd/govulncheck@v1.9.0
+GOVULNCHECK   ?= go run golang.org/x/vuln/cmd/govulncheck@v1.10.0
 ACTIONLINT    ?= go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
 CAPSLOCK      ?= go run github.com/google/capslock/cmd/capslock@v0.3.4
 # The capability baseline is computed for the release build: linux/amd64,
