@@ -67,11 +67,14 @@ flowchart LR
    summary and the action. Invalid answers are retried once; after that, or
    above `triage.max_findings`, a rule-based priority is used and marked *not
    triaged*, and a later run with budget left asks Claude again (without
-   reporting it again). After a failed API call (retried once) the run sends
-   Claude nothing more. Failed calls are counted
+   reporting it again). An answer cut off at `triage.max_tokens` is asked
+   again in two halves, down to one finding. After a failed API call (retried
+   once) the run sends Claude nothing more; a truncated or refused answer
+   does not stop the batches after it. Failed calls are counted
    (`vulnwatch_triage_failures`, alert `VulnwatchTriageFailing`) and the Slack
-   summary says priorities are rule-based; a run in which Claude answered
-   nothing (a bad API key or model name) fails after reporting. When a
+   summary says how many findings got no verdict and why; a run in which
+   Claude answered nothing (a bad API key or model name) fails after
+   reporting. When a
    product's exposure or criticality changes, a
    still-open finding gets the more urgent of Claude's priority and the
    rules' priority now. The rules weigh KEV, CVSS, exposure and criticality;
@@ -84,7 +87,11 @@ flowchart LR
    **What triage costs:** a run sends about `max_findings / batch_size`
    batches (one more when findings owed from earlier runs are retried in the
    same run), each sent at most twice; with the defaults that is 5 or 6
-   batches. `vulnwatch_triage_requests` and `vulnwatch_triage_tokens`
+   batches. An answer cut off at `triage.max_tokens` is the exception: its
+   batch is split down to one finding, which in the worst case is a few
+   requests per finding instead of two per batch. If that shows in
+   `vulnwatch_triage_requests`, raise `triage.max_tokens` or lower
+   `triage.batch_size`. `vulnwatch_triage_requests` and `vulnwatch_triage_tokens`
    give the requests and tokens of the last run. Cost is tokens times the
    price of your model, for example
    `vulnwatch_triage_tokens{type="input"} * <input price per token> + ...`
