@@ -1,6 +1,7 @@
 package discover
 
 import (
+	"context"
 	"fmt"
 	"regexp"
 	"slices"
@@ -78,11 +79,18 @@ func osOf(n Node) (name, release, pkg, version string, ok bool) {
 
 // nodeOS reads the nodes' distribution, release and running kernel(s). The
 // distribution most nodes run wins; nodes the trackers can't serve are
-// returned as notes.
-func nodeOS(nodes []Node) (*config.StackOS, []Note) {
+// returned as notes. A distribution with a lookup has its kernels looked
+// up, else they are read from uname -r. The OS comes back without a kernel
+// when no node's kernel version is known.
+func nodeOS(ctx context.Context, nodes []Node, lookups map[string]KernelLookup) (*config.StackOS, []Note) {
 	type key struct{ name, release, pkg string }
+	type found struct {
+		pkg, version string
+		err          error
+	}
 	count := map[key]int{}
-	kernels := map[key][]string{}
+	versions := map[key][]string{}
+	looked := map[string]found{}
 	var notes []Note
 	for _, n := range nodes {
 		name, release, pkg, v, ok := osOf(n)
@@ -90,13 +98,30 @@ func nodeOS(nodes []Node) (*config.StackOS, []Note) {
 			notes = append(notes, Note{What: fmt.Sprintf("OS %s, kernel %s (no security data)", n.OSImage, n.Kernel), Where: []string{"node " + n.Name}})
 			continue
 		}
+		why := ""
+		if l := lookups[name]; l != nil {
+			id := name + " " + release + " " + n.Kernel
+			f, seen := looked[id]
+			if !seen {
+				f.pkg, f.version, f.err = l.Kernel(ctx, release, n.Kernel)
+				looked[id] = f
+			}
+			switch {
+			case f.err == nil:
+				pkg, v = f.pkg, f.version
+			case v != "":
+				notes = append(notes, Note{What: fmt.Sprintf("kernel %s: %s from uname -r, inexact: lookup failed (%v)", n.Kernel, v, f.err), Where: []string{"node " + n.Name}})
+			default:
+				why = " (" + f.err.Error() + ")"
+			}
+		}
 		k := key{name, release, pkg}
 		count[k]++
 		if v == "" {
-			notes = append(notes, Note{What: fmt.Sprintf("kernel %s: package version unknown, set os.kernel by hand (dpkg -l 'linux-image*')", n.Kernel), Where: []string{"node " + n.Name}})
+			notes = append(notes, Note{What: fmt.Sprintf("kernel %s: package version unknown%s, set os.kernel by hand (dpkg -l 'linux-image*')", n.Kernel, why), Where: []string{"node " + n.Name}})
 			continue
 		}
-		kernels[k] = addVersion(kernels[k], v)
+		versions[k] = addVersion(versions[k], v)
 	}
 	var best key
 	for k, c := range count {
@@ -104,7 +129,7 @@ func nodeOS(nodes []Node) (*config.StackOS, []Note) {
 			best = k
 		}
 	}
-	if count[best] == 0 || len(kernels[best]) == 0 {
+	if count[best] == 0 {
 		return nil, notes
 	}
 	for k, c := range count {
@@ -112,7 +137,7 @@ func nodeOS(nodes []Node) (*config.StackOS, []Note) {
 			notes = append(notes, Note{What: fmt.Sprintf("%d node(s) run %s %s, not %s %s; the stack has one os", c, k.name, k.release, best.name, best.release), Where: []string{"nodes"}})
 		}
 	}
-	vs := kernels[best]
+	vs := versions[best]
 	slices.SortFunc(vs, func(a, b string) int {
 		va, ea := match.ParseVersion(a)
 		vb, eb := match.ParseVersion(b)
@@ -126,11 +151,16 @@ func nodeOS(nodes []Node) (*config.StackOS, []Note) {
 	return o, notes
 }
 
-// addOS records the nodes' OS in the result.
-func addOS(res *Result, nodes []Node) {
-	o, notes := nodeOS(nodes)
+// addOS records the nodes' OS in the result; without a known kernel it
+// goes to OSNoKernel, for the user to complete.
+func addOS(ctx context.Context, res *Result, nodes []Node, lookups map[string]KernelLookup) {
+	o, notes := nodeOS(ctx, nodes, lookups)
 	res.Unmapped = append(res.Unmapped, notes...)
 	if o == nil {
+		return
+	}
+	if o.Kernel == "" {
+		res.OSNoKernel = o
 		return
 	}
 	res.OS = o

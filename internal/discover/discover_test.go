@@ -162,7 +162,7 @@ func TestDiscover(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := Build(ctx, cfg, inv, charts, 2)
+	res, err := Build(ctx, cfg, inv, charts, nil, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -247,7 +247,7 @@ func TestDiscoverChartFetchFails(t *testing.T) {
 		Apps:      []App{{Name: "minio", Namespace: "minio", Repo: "https://charts.min.io/", Chart: "minio", Version: "9.9.9"}},
 		Workloads: []Workload{{Namespace: "minio", Owner: "StatefulSet/minio", Image: imageRef("quay.io/minio/minio:RELEASE.2025-04-22T22-12-26Z"), Pods: 1}},
 	}
-	res, err := Build(ctx, loadConfig(t), inv, charts, 1)
+	res, err := Build(ctx, loadConfig(t), inv, charts, nil, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -324,7 +324,7 @@ func TestNodeOS(t *testing.T) {
 		{[]Node{{Name: "a", OSImage: "Ubuntu 24.04.3 LTS", Kernel: "6.8.0-71-generic"}, {Name: "b", OSImage: "Ubuntu 24.04.3 LTS", Kernel: "6.8.0-79-generic"}},
 			"ubuntu 24.04 6.8.0-71 || 6.8.0-79 linux", 0},
 		{[]Node{{Name: "a", OSImage: "Ubuntu 22.04.5 LTS", Kernel: "6.8.0-1020-aws"}}, "ubuntu 22.04 6.8.0-1020 linux-aws", 0},
-		{[]Node{{Name: "a", OSImage: "Debian GNU/Linux 12 (bookworm)", Kernel: "6.1.0-28-cloud-amd64"}}, "", 1},
+		{[]Node{{Name: "a", OSImage: "Debian GNU/Linux 12 (bookworm)", Kernel: "6.1.0-28-cloud-amd64"}}, "debian 12  linux", 1},
 		{[]Node{{Name: "a", OSImage: "Rocky Linux 9.4 (Blue Onyx)", Kernel: "5.14.0-427.13.1.el9_4.x86_64"}}, "rocky 9.4 5.14.0-427.13.1.el9_4 linux", 0},
 		{[]Node{{Name: "a", OSImage: "Red Hat Enterprise Linux 9.4 (Plow)", Kernel: "5.14.0-427.13.1.el9_4.aarch64"}}, "rhel 9.4 5.14.0-427.13.1.el9_4 linux", 0},
 		{[]Node{{Name: "a", OSImage: "SUSE Linux Enterprise Server 15 SP6", Kernel: "6.4.0-150600.23.17-default"}}, "sles 15 SP6 6.4.0-150600.23.17.1 linux", 0},
@@ -336,7 +336,7 @@ func TestNodeOS(t *testing.T) {
 			{Name: "c", OSImage: "Debian GNU/Linux 13 (trixie)", Kernel: "6.12.48+deb13-cloud-amd64"}}, "debian 13 6.12.48 linux", 1},
 	}
 	for i, c := range cases {
-		o, notes := nodeOS(c.nodes)
+		o, notes := nodeOS(context.Background(), c.nodes, nil)
 		got := ""
 		if o != nil {
 			got = o.Name + " " + o.Release + " " + o.Kernel + " " + cmp.Or(o.KernelPackage, "linux")

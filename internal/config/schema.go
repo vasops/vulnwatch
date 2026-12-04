@@ -167,9 +167,13 @@ type TrivySource struct {
 // distribution's security tracker, queried through OSV (sources.osv.base_url).
 // A kernel fix is only reported when it is KEV-listed or has EPSS >= MinEPSS:
 // the tracker lists hundreds of kernel fixes per release.
+// KernelLookup is where stack discover looks up the package and version of
+// the nodes' kernel, per distribution; uname -r doesn't hold them exactly on
+// Debian and Ubuntu. A distribution without one is read from uname -r.
 type OSSource struct {
-	Enabled bool    `yaml:"enabled"`
-	MinEPSS float64 `yaml:"min_epss"`
+	Enabled      bool              `yaml:"enabled"`
+	MinEPSS      float64           `yaml:"min_epss"`
+	KernelLookup map[string]string `yaml:"kernel_lookup"`
 }
 
 type EPSSSource struct {

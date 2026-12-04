@@ -443,3 +443,18 @@ func TestNewsFeeds(t *testing.T) {
 		}
 	}
 }
+
+func TestKernelLookup(t *testing.T) {
+	cfg := exampleConfig(t)
+	if got := cfg.Sources.OS.KernelLookup; got["debian"] == "" || got["ubuntu"] == "" {
+		t.Fatalf("defaults: %v", got)
+	}
+	off := exampleConfig(t, Source{"o", []byte("sources: {os: {kernel_lookup: {ubuntu: ''}}}")})
+	if err := off.Validate(); err != nil || off.Sources.OS.KernelLookup["ubuntu"] != "" || off.Sources.OS.KernelLookup["debian"] == "" {
+		t.Fatalf("turning one off: %v %v", err, off.Sources.OS.KernelLookup)
+	}
+	bad := exampleConfig(t, Source{"o", []byte("sources: {os: {kernel_lookup: {flatcar: 'https://example.com'}}}")})
+	if err := bad.Validate(); err == nil || !strings.Contains(err.Error(), "sources.os.kernel_lookup.flatcar") {
+		t.Fatalf("want kernel_lookup validation error, got %v", err)
+	}
+}

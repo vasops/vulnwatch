@@ -259,9 +259,26 @@ os:
 
 `stack discover` and `stack merge` fill it in from the nodes (`osImage`,
 `kernelVersion`). Only the kernel is watched, not every OS package: the
-Kubernetes API doesn't say which packages a node has. Debian 12 kernels
-(`6.1.0-28-cloud-amd64`) don't show their package version; set `kernel` by
-hand there (`dpkg -l 'linux-image*'`).
+Kubernetes API doesn't say which packages a node has. The tracker needs the
+kernel's exact package version, which `uname -r` holds on some distributions
+only; on the others discover looks it up (`sources.os.kernel_lookup`):
+
+| Distribution           | `uname -r`                     | Kernel version and package                                                                     |
+| ---------------------- | ------------------------------ | ---------------------------------------------------------------------------------------------- |
+| Debian                 | `6.1.0-28-amd64` (12)          | looked up in snapshot.debian.org: `linux` `6.1.119-1`                                          |
+| Debian                 | `6.12.48+deb13-amd64` (13)     | looked up in snapshot.debian.org: `linux` `6.12.48-1`                                          |
+| Ubuntu                 | `6.8.0-1020-aws`               | looked up in Launchpad for the node's release: `linux-aws-6.8` `6.8.0-1020.22~22.04.1` (22.04) |
+| RHEL, Rocky, AlmaLinux | `5.14.0-427.13.1.el9_4.x86_64` | from `uname -r`: `kernel` `5.14.0-427.13.1.el9_4`                                              |
+| SLES, openSUSE Leap    | `6.4.0-150600.23.17-default`   | from `uname -r`: `kernel-default` `6.4.0-150600.23.17.1`                                       |
+
+Without a lookup (no network, an empty URL), Debian and Ubuntu fall back to
+`uname -r`: Debian 13 and Ubuntu without the package revision, which reports
+fixes of the running revision as missing; Debian 12 not at all. When no
+node's version is known, the generated file ends with an `os:` block to
+complete by hand (`dpkg -l 'linux-image*'`). Nodes on other distributions
+are listed as notes: Flatcar, Talos, Bottlerocket and Amazon Linux have no
+kernel security data in OSV; Azure Linux and openEuler have, but vulnwatch
+doesn't read it.
 
 ## Image findings (Trivy)
 

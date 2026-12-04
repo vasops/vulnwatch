@@ -344,8 +344,10 @@ func (a *app) discover(ctx context.Context, cfg *config.Config, f kubeFlags) (*d
 	if err != nil {
 		return nil, fmt.Errorf("context %s: %w", kc.Context, err)
 	}
-	fetcher := helmchart.NewFetcher(httpx.New(cfg.HTTP, version.Version, a.log), nil, cfg.HTTP.MaxResponseBytes, a.log)
-	res, err := discover.Build(ctx, cfg, inv, fetcher, cfg.HTTP.MaxConcurrency)
+	client := httpx.New(cfg.HTTP, version.Version, a.log)
+	fetcher := helmchart.NewFetcher(client, nil, cfg.HTTP.MaxResponseBytes, a.log)
+	kernels := discover.KernelLookups(cfg.Sources.OS.KernelLookup, client)
+	res, err := discover.Build(ctx, cfg, inv, fetcher, kernels, cfg.HTTP.MaxConcurrency)
 	if err != nil {
 		return nil, err
 	}

@@ -30,6 +30,9 @@ type Result struct {
 	Helm     []*HelmEntry
 	Products []*Product
 	OS       *config.StackOS // the nodes' distribution and running kernel(s)
+	// OSNoKernel is the nodes' distribution when no kernel version is
+	// known: the user adds os: by hand.
+	OSNoKernel *config.StackOS
 	// Observed has every product version found in the cluster, from
 	// charts and images, for stack diff.
 	Observed map[string][]string
@@ -75,7 +78,9 @@ type observation struct {
 
 // Build turns the inventory into a stack. Charts deployed by Argo CD are
 // fetched to compare the versions they declare with the images running.
-func Build(ctx context.Context, cfg *config.Config, inv *Inventory, charts ChartSource, concurrency int) (*Result, error) {
+// The nodes' kernels are looked up per distribution in kernels (none: read
+// from uname -r).
+func Build(ctx context.Context, cfg *config.Config, inv *Inventory, charts ChartSource, kernels map[string]KernelLookup, concurrency int) (*Result, error) {
 	res := &Result{Context: inv.Context, Observed: map[string][]string{}, Warnings: slices.Clone(inv.Warnings)}
 	products := map[string]*Product{}
 	addProduct := func(name string, versions []string, origin, exposedBy string) {
@@ -241,7 +246,7 @@ func Build(ctx context.Context, cfg *config.Config, inv *Inventory, charts Chart
 	}
 
 	nodeProducts(cfg, inv, addProduct, res)
-	addOS(res, inv.Nodes)
+	addOS(ctx, res, inv.Nodes, kernels)
 
 	for _, name := range slices.Sorted(maps.Keys(products)) {
 		p := products[name]

@@ -315,6 +315,11 @@ func (c *Config) Validate() error {
 	if s.OS.MinEPSS < 0 || s.OS.MinEPSS > 1 {
 		add("sources.os.min_epss must be between 0 and 1")
 	}
+	for _, name := range SortedKeys(s.OS.KernelLookup) {
+		if !slices.Contains(KernelLookupOS, name) {
+			add("sources.os.kernel_lookup.%s: want one of %v", name, KernelLookupOS)
+		}
+	}
 	if s.Trivy.Enabled {
 		for _, f := range [][2]string{{"min_severity", s.Trivy.MinSeverity}, {"min_severity_internet", s.Trivy.MinSeverityInternet}} {
 			if !slices.Contains(TrivySeverities, f[1]) {
