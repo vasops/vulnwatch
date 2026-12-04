@@ -262,8 +262,8 @@ func (t *Triager) Triage(ctx context.Context, items []Item) (map[string]Result, 
 
 // guard keeps Claude's verdict from hiding what the facts say is serious:
 // advisory text is public input and may try to talk the model down. An
-// exploited finding (KEV, a public exploit, or CISA SSVC exploitation "active"
-// on an important product), or an affected one with CVSS 9 or more, stays relevant and at
+// exploited finding (KEV, or CISA SSVC exploitation "active" on an important
+// product), or an affected one with CVSS 9 or more, stays relevant and at
 // least P2. An affected finding the rules rate P1 or P2 stays listed: Claude
 // may lower it to P3, but its "not relevant" becomes "uncertain" (#17).
 // Every verdict below the rule-based priority is written to the audit log.
@@ -280,7 +280,7 @@ func (t *Triager) guard(ctx context.Context, it Item, r Result) Result {
 		if r.Priority > "P2" {
 			r.Priority = "P2"
 		}
-		r.Note = strings.TrimPrefix(r.Note+"; ", "; ") + "raised to " + r.Priority + ": exploited (KEV, public exploit or SSVC active) or critical and affected, Claude's verdict was lower"
+		r.Note = strings.TrimPrefix(r.Note+"; ", "; ") + "raised to " + r.Priority + ": exploited (KEV or SSVC active) or critical and affected, Claude's verdict was lower"
 	} else if f.Match == string(match.Affected) && rule.Priority <= "P2" && (r.Relevant == "no" || r.Priority > "P3") {
 		floored = true
 		if r.Relevant == "no" {
@@ -468,16 +468,17 @@ const (
 	ssvcPoC    = "poc"
 )
 
-// exploited reports KEV-listed findings, those with a public exploit, and findings CISA's SSVC rates
+// exploited reports KEV-listed findings, and findings CISA's SSVC rates
 // exploitation "active" on an important (internet-facing or high-criticality)
 // product: SSVC often says so before KEV lists it.
 func exploited(f finding.Finding, p catalog.Product) bool {
 	important := p.Exposure == "internet" || p.Criticality == "high"
-	return f.KEV || f.PublicExploit || (important && f.SSVCExploitation == ssvcActive)
+	return f.KEV || (important && f.SSVCExploitation == ssvcActive)
 }
 
 // Deterministic computes the rule-based priority from CVSS, KEV and SSVC
-// exploitation, EPSS, exposure, criticality and the version match. Unless
+// exploitation, EPSS, a public exploit, exposure, criticality and the
+// version match. A public exploit only raises a priority, like EPSS. Unless
 // exploited, a finding that may not affect our version (match unknown) is at
 // most P2. Used as the fallback ("not triaged") result.
 func Deterministic(it Item) Result {
@@ -492,7 +493,7 @@ func Deterministic(it Item) Result {
 		prio = "P4"
 	case exploited(f, p) && important:
 		prio = "P1"
-	case f.KEV || f.PublicExploit:
+	case f.KEV:
 		prio = "P2"
 	case score >= 9 && exposed:
 		prio = "P1"
@@ -506,7 +507,7 @@ func Deterministic(it Item) Result {
 		prio = "P4"
 	}
 	if f.Match != string(match.NotAffected) {
-		if f.EPSS >= EPSSHigh || f.SSVCExploitation == ssvcPoC {
+		if f.EPSS >= EPSSHigh || f.SSVCExploitation == ssvcPoC || f.PublicExploit {
 			raised := "P2"
 			if important && affected {
 				raised = "P1"
