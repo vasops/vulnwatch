@@ -53,6 +53,10 @@ func TestObserveCatalogAndIgnoreList(t *testing.T) {
 	for _, n := range unmapped {
 		got[n.What] = "?"
 	}
+	groups := map[string]string{}
+	for _, n := range ignored {
+		groups[n.What] = n.Group
+	}
 	wantIgnored := 0
 	for img, want := range images {
 		key := imageref.Parse(img).String()
@@ -61,19 +65,25 @@ func TestObserveCatalogAndIgnoreList(t *testing.T) {
 			if _, listed := got[key]; listed {
 				t.Errorf("%s: want ignored, got %q", img, got[key])
 			}
+			if groups[key] == "" {
+				t.Errorf("%s: ignored without a group", img)
+			}
 			continue
 		}
 		if got[key] != want {
 			t.Errorf("%s: got %q, want %q", img, got[key], want)
 		}
 	}
-	if ignored != wantIgnored {
-		t.Errorf("ignored %d, want %d", ignored, wantIgnored)
+	if len(ignored) != wantIgnored {
+		t.Errorf("ignored %d, want %d", len(ignored), wantIgnored)
+	}
+	if g := groups["ghcr.io/example-org/agent:0.10.0"]; g != "own" {
+		t.Errorf("ghcr.io/example-org/agent: group %q, want own", g)
 	}
 
 	var b strings.Builder
 	WriteNotes(&b, &Result{Unmapped: unmapped, Ignored: ignored})
-	if !strings.Contains(b.String(), "someone-else/tool") || !strings.Contains(b.String(), "running images on the ignore_images list") {
+	if !strings.Contains(b.String(), "someone-else/tool") || !strings.Contains(b.String(), "#   own: ghcr.io/example-org/agent:0.10.0  (ns/Deployment/x)") {
 		t.Errorf("notes:\n%s", b.String())
 	}
 }

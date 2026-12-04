@@ -244,8 +244,10 @@ func levenshtein(a, b string) int {
 // longer path beats a shorter one.
 type ImageMatcher struct {
 	patterns []imagePattern
-	ignore   []string // ignore_images patterns
+	ignore   []ignorePattern
 }
+
+type ignorePattern struct{ pattern, group string }
 
 type imagePattern struct {
 	ref     imageref.Ref
@@ -265,15 +267,25 @@ func NewImageMatcher(cfg *config.Config) *ImageMatcher {
 		}
 	}
 	for _, g := range config.SortedKeys(cfg.IgnoreImages) {
-		m.ignore = append(m.ignore, cfg.IgnoreImages[g]...)
+		for _, p := range cfg.IgnoreImages[g] {
+			m.ignore = append(m.ignore, ignorePattern{p, g})
+		}
 	}
 	return m
 }
 
 // Ignored reports whether an image no product claims is on the
 // ignore_images list (helpers, own images, software without advisories).
-func (m *ImageMatcher) Ignored(r imageref.Ref) bool {
-	return slices.ContainsFunc(m.ignore, r.MatchesPattern)
+func (m *ImageMatcher) Ignored(r imageref.Ref) bool { return m.IgnoreGroup(r) != "" }
+
+// IgnoreGroup returns the ignore_images group that lists an image, or "".
+func (m *ImageMatcher) IgnoreGroup(r imageref.Ref) string {
+	for _, p := range m.ignore {
+		if r.MatchesPattern(p.pattern) {
+			return p.group
+		}
+	}
+	return ""
 }
 
 // Product returns the catalog product of an image, or "".

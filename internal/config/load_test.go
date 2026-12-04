@@ -234,6 +234,23 @@ catalog:
 	}
 }
 
+func TestValidateIgnoreImages(t *testing.T) {
+	cfg := exampleConfig(t, Source{"override", []byte(`
+ignore_images:
+  " ": [registry.example.com/team/**]
+  own: ["", "ghcr.io/example/app:1.2"]
+`)})
+	err := cfg.Validate()
+	if err == nil {
+		t.Fatal("want validation errors")
+	}
+	for _, want := range []string{"ignore_images: a group needs a name", "ignore_images.own[0]: empty", "ignore_images.own[1]: \"ghcr.io/example/app:1.2\": want a repository pattern"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("missing %q in %v", want, err)
+		}
+	}
+}
+
 func TestParseStack(t *testing.T) {
 	tests := []struct {
 		name    string

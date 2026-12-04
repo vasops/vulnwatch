@@ -48,9 +48,9 @@ func RenderScope(res *Result, now time.Time, scope []string) ([]byte, error) {
 
 // WriteNotes writes, as YAML comments, what discovery found but can't
 // watch: the nodes' OS without a kernel version (an os: block to complete),
-// running images not in the catalog, catalog images without a
-// version tag, charts without a helm_charts mapping, and how many images
-// the ignore_images list hid.
+// running images not in the catalog, catalog images without a version tag,
+// charts without a helm_charts mapping, and the images the ignore_images
+// list left out.
 func WriteNotes(w io.Writer, res *Result) {
 	if o := res.OSNoKernel; o != nil {
 		fmt.Fprintf(w, "\n# The nodes run %s %s, but their kernel version is unknown (see below).\n", o.Name, o.Release)
@@ -69,16 +69,12 @@ func WriteNotes(w io.Writer, res *Result) {
 			fmt.Fprintf(w, "#   %s\n", c)
 		}
 	}
-	if res.Ignored > 0 {
-		fmt.Fprintf(w, "\n# %d running %s on the ignore_images list (sources.yaml) left out.\n", res.Ignored, plural(res.Ignored, "image", "images"))
+	ignored := make([]Note, len(res.Ignored))
+	for i, n := range res.Ignored {
+		n.What = n.Group + ": " + n.What
+		ignored[i] = n
 	}
-}
-
-func plural(n int, one, many string) string {
-	if n == 1 {
-		return one
-	}
-	return many
+	notes(w, "Running images on the ignore_images list (sources.yaml), left out by group:", ignored)
 }
 
 // renderBody is the stack alone, for inserting into a file (stack merge).

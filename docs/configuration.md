@@ -140,8 +140,10 @@ ignore_images:
     - ghcr.io/example/*                    # "*": one path segment
 ```
 
-Ignored images are left out of the notes and of Trivy's unmatched images;
-Trivy still scans them.
+Ignored images are not listed as unwatched, and Trivy's unmatched images
+leave them out too. `discover` lists them in a block of their own at the
+end, each with the group that ignores it, so a pattern that hides too much
+shows. A group needs a name. Trivy still scans them.
 
 All three commands only read the cluster (nodes, pods, cronjobs, services,
 ingresses, routes, Argo CD applications; Secrets for Helm releases, skipped
