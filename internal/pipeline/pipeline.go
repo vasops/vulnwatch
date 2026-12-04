@@ -510,6 +510,8 @@ func Run(ctx context.Context, o Options) (*report.Report, error) {
 		newEPSS := !f.KEV && epssCrossed(had[i].epss, f.EPSS)
 		if newKEV || newExploit || newEPSS {
 			fs = append(fs, f)
+			// Without version data the flag is stored, not reported (step 9).
+			newExploit, newEPSS = newExploit && f.WeighsSignals(), newEPSS && f.WeighsSignals()
 		} else if had[i].exploit && !f.PublicExploit {
 			prior, err := o.Store.Lookup(ctx, f.Product, f.IDs())
 			if err != nil {
@@ -624,10 +626,19 @@ func Run(ctx context.Context, o Options) (*report.Report, error) {
 		if previous.SSVCExploitation == nil && prior.Detail != nil {
 			previous.SSVCExploitation = &prior.Detail.Finding.SSVCExploitation
 		}
-		changes := finding.Changes(previous, f.Snapshot())
+		cur := f.Snapshot()
+		if !f.WeighsSignals() {
+			// A public exploit or SSVC "poc" doesn't raise a finding without
+			// version data, so neither is a reason to report it again.
+			previous.PublicExploit = previous.PublicExploit || cur.PublicExploit
+			if *cur.SSVCExploitation == "poc" {
+				previous.SSVCExploitation = cur.SSVCExploitation
+			}
+		}
+		changes := finding.Changes(previous, cur)
 		// The base is the EPSS stored with the last report, not the snapshot:
 		// a snapshot field would re-report every finding already above it.
-		if d := prior.Detail; d != nil && !prior.Snapshot.KEV && !d.Finding.KEV && !f.KEV &&
+		if d := prior.Detail; d != nil && !prior.Snapshot.KEV && !d.Finding.KEV && !f.KEV && f.WeighsSignals() &&
 			f.Match != string(match.NotAffected) && epssCrossed(d.Finding.EPSS, f.EPSS) {
 			changes = append(changes, epssChange(d.Finding.EPSS, f.EPSS))
 		}
@@ -1332,7 +1343,7 @@ func openItem(p catalog.Product, id string, d state.Detail, firstReported time.T
 	it := report.OpenItem{
 		ID: id, Product: p.Name, Tenant: p.Scope.Tenant, Environment: p.Scope.Environment,
 		Constraint: p.Constraint.String(), Title: f.Title, Fixed: f.Fixed,
-		CVSS: f.CVSS, Severity: f.Severity, KEV: f.KEV, PublicExploit: f.PublicExploit, EPSS: f.EPSS, Match: f.Match, NoVersionData: noData, Priority: prio,
+		CVSS: f.CVSS, Severity: f.Severity, KEV: f.KEV, PublicExploit: f.PublicExploit, SSVC: f.SSVCExploitation, EPSS: f.EPSS, Match: f.Match, NoVersionData: noData, Priority: prio,
 		FirstReported: firstReported,
 		Aliases:       slices.DeleteFunc(f.IDs(), func(a string) bool { return a == id }),
 		ImageOnly:     f.ImageOnly(),

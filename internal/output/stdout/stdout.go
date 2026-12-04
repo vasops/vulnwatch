@@ -159,6 +159,9 @@ func (o *Output) item(b *strings.Builder, it report.Item) {
 	if it.PublicExploit {
 		head = append(head, o.c(red+bold, "[EXPLOIT]"))
 	}
+	if it.SSVC == "poc" || it.SSVC == "active" {
+		head = append(head, "[SSVC "+it.SSVC+"]")
+	}
 	if it.EPSS > 0 {
 		head = append(head, fmt.Sprintf("[EPSS %.1f%%]", it.EPSS*100))
 	}
@@ -208,6 +211,9 @@ func (o *Output) openItem(b *strings.Builder, it report.OpenItem) {
 	}
 	if it.PublicExploit {
 		parts = append(parts, o.c(red+bold, "[EXPLOIT]"))
+	}
+	if it.SSVC == "poc" || it.SSVC == "active" {
+		parts = append(parts, "[SSVC "+it.SSVC+"]")
 	}
 	if len(it.Fixed) > 0 {
 		parts = append(parts, "fixed in "+strings.Join(it.Fixed, ", "))

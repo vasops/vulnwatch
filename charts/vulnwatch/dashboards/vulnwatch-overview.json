@@ -1155,6 +1155,7 @@
               "severity": "Severity",
               "kev": "KEV",
               "public_exploit": "Public exploit",
+              "ssvc": "SSVC",
               "fixed": "Fixed in"
             }
           }
@@ -1346,6 +1347,7 @@
               "cvss": "CVSS",
               "kev": "KEV",
               "public_exploit": "Public exploit",
+              "ssvc": "SSVC",
               "fixed": "Fixed in",
               "image": "Image"
             }
