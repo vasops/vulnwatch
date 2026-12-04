@@ -65,9 +65,7 @@ flowchart LR
    without a report. A later severity raise is reported against the stored
    severity; a score rise alone is stored without a report.
 6. **min_cvss:** findings below the product's threshold are counted, not
-   listed. KEV-listed findings and those with a public exploit are always
-   kept (the same exemption applies to Trivy-only image findings and kernel
-   fixes).
+   listed. KEV-listed findings are always kept.
 7. **Triage:** Claude returns whether it's relevant, a priority (P1 act today,
    P2 this week, P3 next maintenance, P4 informational), a plain-language
    summary and the action. Invalid answers are retried once; after that, or
@@ -87,14 +85,16 @@ flowchart LR
    priority recomputed from the stored finding for a rule-based finding. A
    stored Claude priority stays unless product exposure or criticality
    changes. EPSS is compared against the stored baseline. The rules weigh
-   KEV, a public exploit, CVSS, exposure and criticality; a public exploit
-   (a Metasploit exploit module or Nuclei template for the CVE) counts like
-   KEV, and CISA's SSVC exploitation "active" counts like KEV on
-   internet-facing or high-criticality products; EPSS ≥ 0.1 only raises a
-   priority (a rise across 0.1 is reported again as "EPSS rose to 82% (from
-   1%)", so the priority follows), and so does SSVC exploitation "poc", a
-   public proof of concept; and unless exploited, a finding that may not
-   affect your version (match unknown) is at most P2.
+   KEV, CVSS, exposure and criticality;
+   CISA's SSVC exploitation "active" counts like KEV on internet-facing or
+   high-criticality products; EPSS ≥ 0.1 only raises a priority (a rise across
+   0.1 is reported again as "EPSS rose to 82% (from 1%)", so the priority
+   follows), and so do SSVC exploitation "poc", a public proof of concept,
+   and a public exploit (a Metasploit exploit module or Nuclei template for
+   the CVE): to P2, or to P1 when your version is affected on an
+   internet-facing or high-criticality product. Claude may still lower those.
+   Unless exploited, a finding that may not affect your version (match
+   unknown) is at most P2.
 
    **What triage costs:** a run sends about `max_findings / batch_size`
    batches (one more when findings owed from earlier runs are retried in the
@@ -271,8 +271,8 @@ run as a product named after the OS, such as `debian-13-kernel` or
 `rhel-9.4-kernel`. It asks OSV for the distribution's security data (Debian
 and Ubuntu trackers, RHSA/RLSA/ALSA, SUSE-SU) with each running version, and
 makes one finding per CVE that the release already fixed. The trackers list
-thousands of kernel fixes per release, so only the KEV-listed ones and those
-with EPSS ≥ `sources.os.min_epss` are reported: on a Debian 13 cluster that is
+thousands of kernel fixes per release, so only the KEV-listed ones, those
+with a public exploit and those with EPSS ≥ `sources.os.min_epss` are reported: on a Debian 13 cluster that is
 3 out of about 5000. The upgrade target is the kernel package to install;
 nodes on different kernels show up as a union (`6.12.48 || 6.12.62`), and
 only the old ones are affected.
@@ -316,11 +316,11 @@ the Helm chart, vulnwatch reads trivy-operator's VulnerabilityReports from the
 cluster it runs in and attaches each image to a product by the catalog's
 `images:`. It only works in-cluster (the pod's service account).
 
-| Seen by               | Means                                                   | Handling                                                                                                                                                                      |
-| --------------------- | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| an advisory and Trivy | the vulnerable code is confirmed running                | **affected**, priority raised (CVSS ≥ 7 is at least P2)                                                                                                                       |
-| an advisory only      | as before                                               | version matching                                                                                                                                                              |
-| Trivy only            | a package inside the image, no advisory for the product | reported only if a fixed package exists **and** it is KEV-listed, has EPSS ≥ `min_epss`, or is at least `min_severity` (`min_severity_internet` for internet-facing products) |
+| Seen by               | Means                                                   | Handling                                                                                                                                                                                            |
+| --------------------- | ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| an advisory and Trivy | the vulnerable code is confirmed running                | **affected**, priority raised (CVSS ≥ 7 is at least P2)                                                                                                                                             |
+| an advisory only      | as before                                               | version matching                                                                                                                                                                                    |
+| Trivy only            | a package inside the image, no advisory for the product | reported only if a fixed package exists **and** it is KEV-listed, has a public exploit, has EPSS ≥ `min_epss`, or is at least `min_severity` (`min_severity_internet` for internet-facing products) |
 
 Trivy is the scanner, vulnwatch decides what matters: image findings go
 through the same KEV/EPSS enrichment, new-only reporting, triage, Slack and
