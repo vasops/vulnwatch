@@ -112,6 +112,19 @@ type ScopeInfo struct {
 // String is "tenant/environment".
 func (s ScopeInfo) String() string { return s.Tenant + "/" + s.Environment }
 
+// SSVCNote says CISA's SSVC exploitation state in words: a public proof of
+// concept ("poc") or exploitation in the wild ("active"); "" for none and for
+// a CVE CISA has not assessed.
+func SSVCNote(exploitation string) string {
+	switch exploitation {
+	case "poc":
+		return "public proof of concept (CISA SSVC)"
+	case "active":
+		return "exploited in the wild (CISA SSVC)"
+	}
+	return ""
+}
+
 // SourceStat is one source's yield in a run.
 type SourceStat struct {
 	Name     string `json:"name"`
@@ -133,6 +146,7 @@ type OpenItem struct {
 	Severity      string     `json:"severity"`
 	KEV           bool       `json:"kev"`
 	PublicExploit bool       `json:"public_exploit"`
+	SSVC          string     `json:"ssvc_exploitation,omitempty"` // CISA's SSVC exploitation: none, poc or active
 	EPSS          float64    `json:"epss,omitempty"`
 	Match         string     `json:"match"`                     // affected, or unknown when only part of the constraint is affected
 	NoVersionData bool       `json:"no_version_data,omitempty"` // open until the product's version changes
@@ -224,6 +238,7 @@ type Item struct {
 	Severity       string     `json:"severity"`
 	KEV            bool       `json:"kev"`
 	PublicExploit  bool       `json:"public_exploit"`
+	SSVC           string     `json:"ssvc_exploitation,omitempty"` // CISA's SSVC exploitation: none, poc or active
 	EPSS           float64    `json:"epss,omitempty"`
 	EPSSPercentile float64    `json:"epss_percentile,omitempty"`
 	Match          string     `json:"match"`
@@ -642,6 +657,7 @@ func toItem(e Entry, links AdvisoryLinks) Item {
 		Severity:       f.Severity,
 		KEV:            f.KEV,
 		PublicExploit:  f.PublicExploit,
+		SSVC:           f.SSVCExploitation,
 		EPSS:           f.EPSS,
 		EPSSPercentile: f.EPSSPercentile,
 		Match:          f.Match,

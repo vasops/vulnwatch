@@ -203,19 +203,19 @@ func Registry(r Run) *Metrics {
 	// the run that reports it until it is fixed. Every label is a table
 	// column; keep it that way, a Pushgateway holds them all in memory.
 	findingReported := gauge("finding_first_reported_timestamp_seconds", "Findings currently affecting the stack, one series each, with their NVD and GitHub advisory pages; the value is when vulnwatch first reported it (Unix seconds).",
-		"tenant", "environment", "product", "constraint", "id", "title", "priority", "severity", "cvss", "kev", "public_exploit", "fixed", "image", "nvd_url", "github_url")
+		"tenant", "environment", "product", "constraint", "id", "title", "priority", "severity", "cvss", "kev", "public_exploit", "ssvc", "fixed", "image", "nvd_url", "github_url")
 	for _, it := range rep.Items() {
 		nvd, gh := advisoryURLs(it.Advisories)
 		t, e := scopeLabels(it.Tenant, it.Environment)
 		findingReported.WithLabelValues(t, e, it.Product, it.Constraint, it.ID, it.Title, it.Priority, it.Severity, cvss(it.CVSS),
-			strconv.FormatBool(it.KEV), strconv.FormatBool(it.PublicExploit), strings.Join(it.Fixed, ", "), imageLabel(len(it.Packages) > 0, it.ImageOnly), nvd, gh).
+			strconv.FormatBool(it.KEV), strconv.FormatBool(it.PublicExploit), ssvcLabel(it.SSVC), strings.Join(it.Fixed, ", "), imageLabel(len(it.Packages) > 0, it.ImageOnly), nvd, gh).
 			Set(float64(cmpTime(it.FirstReported, rep.GeneratedAt).Unix()))
 	}
 	for _, it := range rep.Open {
 		nvd, gh := advisoryURLs(it.Advisories)
 		t, e := scopeLabels(it.Tenant, it.Environment)
 		findingReported.WithLabelValues(t, e, it.Product, it.Constraint, it.ID, it.Title, it.Priority, it.Severity, cvss(it.CVSS),
-			strconv.FormatBool(it.KEV), strconv.FormatBool(it.PublicExploit), strings.Join(it.Fixed, ", "), imageLabel(len(it.Packages) > 0, it.ImageOnly), nvd, gh).
+			strconv.FormatBool(it.KEV), strconv.FormatBool(it.PublicExploit), ssvcLabel(it.SSVC), strings.Join(it.Fixed, ", "), imageLabel(len(it.Packages) > 0, it.ImageOnly), nvd, gh).
 			Set(float64(cmpTime(it.FirstReported, rep.GeneratedAt).Unix()))
 	}
 
@@ -287,6 +287,16 @@ func cvss(v float64) string {
 		return ""
 	}
 	return strconv.FormatFloat(v, 'f', 1, 64)
+}
+
+// ssvcLabel is CISA's SSVC exploitation state as a label value: none, poc or
+// active, "" for anything else (the value comes from a CVE record).
+func ssvcLabel(s string) string {
+	switch s {
+	case "none", "poc", "active":
+		return s
+	}
+	return ""
 }
 
 // imageLabel says how Trivy is involved: "confirmed" (advisory and image),

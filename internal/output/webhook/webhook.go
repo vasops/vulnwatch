@@ -69,6 +69,7 @@ type P1Payload struct {
 	CVSS          float64  `json:"cvss,omitempty"`
 	KEV           bool     `json:"kev"`
 	PublicExploit bool     `json:"public_exploit"`
+	SSVC          string   `json:"ssvc_exploitation,omitempty"`
 	EPSS          float64  `json:"epss,omitempty"`
 	Fixed         []string `json:"fixed,omitempty"`
 	Action        string   `json:"action,omitempty"`
@@ -194,6 +195,7 @@ func p1Payloads(r report.Report) []P1Payload {
 			CVSS:          it.CVSS,
 			KEV:           it.KEV,
 			PublicExploit: it.PublicExploit,
+			SSVC:          it.SSVC,
 			EPSS:          it.EPSS,
 			Fixed:         it.Fixed,
 			Action:        it.Action,
@@ -212,6 +214,7 @@ func p1Payloads(r report.Report) []P1Payload {
 			CVSS:          it.CVSS,
 			KEV:           it.KEV,
 			PublicExploit: it.PublicExploit,
+			SSVC:          it.SSVC,
 			EPSS:          it.EPSS,
 			Fixed:         it.Fixed,
 			Action:        historyAction(it),
