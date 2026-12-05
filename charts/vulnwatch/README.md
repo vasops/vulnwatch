@@ -199,6 +199,10 @@ kubectl -n vulnwatch create job --from=cronjob/vulnwatch vulnwatch-manual-$(date
   day, Slack and the Grafana dashboard are enough.
 - To check a version before upgrading, run `vulnwatch audit --product <p>
   --version <v>` locally; it needs no state.
-- Upgrading the chart never re-reports old findings: the state on the PVC
-  remembers what was reported. Deleting the PVC starts over with a new
-  full-history check.
+- Upgrading the chart keeps the state on the PVC, so a finding is never
+  reported as new twice. A release can still report an open finding once
+  more as updated: when it adds a signal that findings are weighed by, or
+  when it reads advisories differently and checks every product against its
+  full history again, which alerts on the P1 findings that are new to the
+  state. The upgrade notes of a release say when it does. Deleting the PVC
+  starts over with a new full-history check.
