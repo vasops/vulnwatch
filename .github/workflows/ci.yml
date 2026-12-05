@@ -183,13 +183,17 @@ jobs:
           FILE_VERSION=$(sed -n 's/^[[:space:]]*Version *= *"\(.*\)"/\1/p' version/version.go)
           if [ "$GITHUB_REF_TYPE" = tag ]; then
             RC=${GITHUB_REF_NAME#"${FILE_VERSION%-dev}-rc."}
-            case "$FILE_VERSION:$RC" in
-              *-dev:[1-9] | *-dev:[1-9][0-9]) echo "release candidate $RC of ${FILE_VERSION%-dev}" ;;
-              *)
+            case "$FILE_VERSION" in
+              *-dev) ;;
+              *) RC="" ;;
+            esac
+            case "$RC" in
+              "" | 0* | *[!0-9]*)
                 if [ "$GITHUB_REF_NAME" != "$FILE_VERSION" ]; then
                   echo "tag $GITHUB_REF_NAME does not match version/version.go ($FILE_VERSION), and is not ${FILE_VERSION%-dev}-rc.N of a -dev version"; exit 1
                 fi
                 ;;
+              *) echo "release candidate $RC of ${FILE_VERSION%-dev}" ;;
             esac
             VERSION="$GITHUB_REF_NAME"
           else
