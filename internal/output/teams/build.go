@@ -111,6 +111,7 @@ type p1Item struct {
 	CVSS          float64
 	KEV           bool
 	PublicExploit bool
+	SSVC          string
 	EPSS          float64
 	Fixed         []string
 	Action        string
@@ -188,7 +189,7 @@ func p1Items(r report.Report) []p1Item {
 		it := f.Representative
 		out = append(out, p1Item{
 			ID: f.ID, Product: productName(f.Scopes, it.Scope, it.Product), Constraint: it.Constraint,
-			Severity: it.Severity, CVSS: it.CVSS, KEV: it.KEV, PublicExploit: it.PublicExploit, EPSS: it.EPSS, Fixed: it.Fixed,
+			Severity: it.Severity, CVSS: it.CVSS, KEV: it.KEV, PublicExploit: it.PublicExploit, SSVC: it.SSVC, EPSS: it.EPSS, Fixed: it.Fixed,
 			Action: f.Action, Link: advisoryLink(it.Advisories, it.Links),
 			Scopes: len(f.Scopes), Lines: f.Lines, ScopeNames: report.ScopeList(f.Scopes),
 		})
@@ -203,7 +204,7 @@ func p1Items(r report.Report) []p1Item {
 		it := f.Representative
 		out = append(out, p1Item{
 			ID: f.ID, Product: productName(f.Scopes, it.Scope, it.Product), Constraint: it.Constraint,
-			Severity: it.Severity, CVSS: it.CVSS, KEV: it.KEV, PublicExploit: it.PublicExploit, EPSS: it.EPSS, Fixed: it.Fixed,
+			Severity: it.Severity, CVSS: it.CVSS, KEV: it.KEV, PublicExploit: it.PublicExploit, SSVC: it.SSVC, EPSS: it.EPSS, Fixed: it.Fixed,
 			Action: f.Action, Link: openItemLink(it),
 			Scopes: len(f.Scopes), Lines: f.Lines, ScopeNames: report.ScopeList(f.Scopes),
 		})
@@ -311,6 +312,9 @@ func buildP1Card(it p1Item) message {
 	}
 	if it.PublicExploit {
 		signals = append(signals, "public exploit")
+	}
+	if n := report.SSVCNote(it.SSVC); n != "" {
+		signals = append(signals, n)
 	}
 	if it.EPSS > 0 {
 		signals = append(signals, fmt.Sprintf("EPSS %.1f%%", it.EPSS*100))

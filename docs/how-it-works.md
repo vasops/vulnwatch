@@ -63,7 +63,9 @@ flowchart LR
    published, an EPSS that rose from below 0.1 to 0.1 or above, a new fixed
    version or a different match. A lowered score or severity is stored
    without a report. A later severity raise is reported against the stored
-   severity; a score rise alone is stored without a report.
+   severity; a score rise alone is stored without a report. A public
+   exploit, SSVC `poc` or an EPSS rise is stored without a report for a
+   finding without version data: there it raises no priority (see Triage).
 6. **min_cvss:** findings below the product's threshold are counted, not
    listed. KEV-listed findings are always kept.
 7. **Triage:** Claude returns whether it's relevant, a priority (P1 act today,
@@ -92,7 +94,12 @@ flowchart LR
    follows), and so do SSVC exploitation "poc", a public proof of concept,
    and a public exploit (a Metasploit exploit module or Nuclei template for
    the CVE): to P2, or to P1 when your version is affected on an
-   internet-facing or high-criticality product. Claude may still lower those.
+   internet-facing or high-criticality product. SSVC "poc" alone gives P1
+   only from a score of 7: CISA sets it for any published proof of concept.
+   None of the three raises a finding no source gives affected versions for
+   (an entry of the Kubernetes CVE feed about ingress-nginx, say): it would
+   be raised for every version and never clear. A package Trivy found in a
+   running image counts like version data. Claude may still lower those.
    Unless exploited, a finding that may not affect your version (match
    unknown) is at most P2.
 
@@ -117,7 +124,8 @@ flowchart LR
    source (`exploits`) and never stops the run; an older cached list is used
    meanwhile, and a flag already stored stays while an index can't be read. Open findings the run didn't fetch are
    checked too, so a module published after the CVE raises the priority and
-   is reported once as "public exploit available". The first run after
+   is reported once as "public exploit available" (a finding without version
+   data only gets the flag). The first run after
    enabling the source therefore reports every open finding that already has
    an exploit once, including stored findings that were earlier closed as not
    relevant; set `sources.exploits.enabled: false` to opt out, or an
