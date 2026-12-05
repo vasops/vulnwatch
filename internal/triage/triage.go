@@ -476,13 +476,13 @@ func exploited(f finding.Finding, p catalog.Product) bool {
 	return f.KEV || (important && f.SSVCExploitation == ssvcActive)
 }
 
-// raisedBySignal is the priority a raise-only signal lifts a finding to, or
-// "": an EPSS of EPSSHigh or more, a public exploit, or SSVC exploitation
-// "poc". They count only for a finding tied to what we run (see
-// finding.WeighsSignals): a feed entry without versions stays where its
-// score puts it. P1 needs an affected version on an important product, and
-// for "poc" alone a score of 7 or more: CISA sets it for any published proof
-// of concept.
+// raisedBySignal is the priority a raise-only signal lifts a finding to: P1
+// or P2, or "" when no signal applies. The signals are an EPSS of EPSSHigh
+// or more, a public exploit and SSVC exploitation "poc". They count only for
+// a finding tied to what we run (see finding.WeighsSignals): a feed entry
+// without versions stays where its score puts it. P1 needs an affected
+// version on an important product, and for "poc" alone a score of 7 or
+// more: CISA sets it for any published proof of concept.
 func raisedBySignal(f finding.Finding, important bool, score float64) string {
 	if !f.WeighsSignals() {
 		return ""
