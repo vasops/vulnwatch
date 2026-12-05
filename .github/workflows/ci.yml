@@ -21,6 +21,8 @@ env:
   GOFLAGS: -mod=readonly
   IMAGE: ghcr.io/vasops/vulnwatch
   CHART_REGISTRY: oci://ghcr.io/vasops/charts
+  # Release candidates: a repository Artifact Hub does not index.
+  CHART_REGISTRY_RC: oci://ghcr.io/vasops/charts-rc
 
 jobs:
   lint:
@@ -162,7 +164,8 @@ jobs:
 
   # The version lives in version/version.go. main builds are <version>-dev.<sha>
   # (<version>.<sha> when the file already says -dev); a vX.Y.Z tag must match
-  # the file (bump the file first, then tag).
+  # the file (bump the file first, then tag). A release candidate needs no
+  # bump: vX.Y.Z-rc.N is tagged while the file says vX.Y.Z-dev.
   version:
     if: github.event_name == 'push' && github.repository == 'vasops/vulnwatch'
     runs-on: ubuntu-24.04
@@ -179,9 +182,19 @@ jobs:
         run: |
           FILE_VERSION=$(sed -n 's/^[[:space:]]*Version *= *"\(.*\)"/\1/p' version/version.go)
           if [ "$GITHUB_REF_TYPE" = tag ]; then
-            if [ "$GITHUB_REF_NAME" != "$FILE_VERSION" ]; then
-              echo "tag $GITHUB_REF_NAME does not match version/version.go ($FILE_VERSION)"; exit 1
-            fi
+            RC=${GITHUB_REF_NAME#"${FILE_VERSION%-dev}-rc."}
+            case "$FILE_VERSION" in
+              *-dev) ;;
+              *) RC="" ;;
+            esac
+            case "$RC" in
+              "" | 0* | *[!0-9]*)
+                if [ "$GITHUB_REF_NAME" != "$FILE_VERSION" ]; then
+                  echo "tag $GITHUB_REF_NAME does not match version/version.go ($FILE_VERSION), and is not ${FILE_VERSION%-dev}-rc.N of a -dev version"; exit 1
+                fi
+                ;;
+              *) echo "release candidate $RC of ${FILE_VERSION%-dev}" ;;
+            esac
             VERSION="$GITHUB_REF_NAME"
           else
             case "$FILE_VERSION" in
@@ -245,6 +258,7 @@ jobs:
   # main:  built and handed to scan-image as an artifact, never pushed
   # vX.Y.Z tags: pushed as X.Y.Z (what the chart's appVersion points to) and
   # vX.Y.Z; no latest, deployments pin a version or digest
+  # vX.Y.Z-rc.N tags: the same, as X.Y.Z-rc.N and vX.Y.Z-rc.N
   #
   # Built only after every lint, test and security job has passed.
   # ---------------------------------------------------------------------------
@@ -405,6 +419,7 @@ jobs:
 
   # Chart to ghcr.io/vasops/charts (OCI). Chart version and appVersion follow
   # the tag, so the chart's default image tag is the X.Y.Z image pushed above.
+  # A release candidate goes to ghcr.io/vasops/charts-rc instead.
   release-chart:
     needs: [push-image, scan-image, lint-chart, lint-workflows]
     if: github.ref_type == 'tag'
@@ -416,6 +431,7 @@ jobs:
       packages: write
     outputs:
       digest: ${{ steps.push.outputs.digest }}
+      registry: ${{ steps.push.outputs.registry }}
     steps:
       - name: The release does not exist yet
         if: github.ref_type == 'tag'
@@ -440,11 +456,16 @@ jobs:
         run: |
           set -o pipefail
           echo "$GITHUB_TOKEN" | helm registry login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          REGISTRY="$CHART_REGISTRY"
+          case "$GITHUB_REF_NAME" in
+            *-rc.*) REGISTRY="$CHART_REGISTRY_RC" ;;
+          esac
           helm package ./charts/vulnwatch --version "${GITHUB_REF_NAME#v}" --app-version "${GITHUB_REF_NAME#v}"
-          helm push vulnwatch-*.tgz "$CHART_REGISTRY" 2>&1 | tee push.log
+          helm push vulnwatch-*.tgz "$REGISTRY" 2>&1 | tee push.log
           DIGEST=$(sed -n 's/^Digest: //p' push.log)
           test -n "$DIGEST" || { echo "no digest in the helm push output"; exit 1; }
           echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
+          echo "registry=$REGISTRY" >> "$GITHUB_OUTPUT"
 
   # Keyless cosign signature on the chart's OCI digest (see sign-image).
   sign-chart:
@@ -458,13 +479,14 @@ jobs:
       id-token: write
     env:
       DIGEST: ${{ needs.release-chart.outputs.digest }}
+      REGISTRY: ${{ needs.release-chart.outputs.registry }}
     steps:
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - name: Log in to ghcr.io
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: echo "$GITHUB_TOKEN" | cosign login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-      - run: cosign sign --yes "${CHART_REGISTRY#oci://}/vulnwatch@$DIGEST"
+      - run: cosign sign --yes "${REGISTRY#oci://}/vulnwatch@$DIGEST"
 
   # GitHub release with the binaries, the image SBOM and their checksums,
   # once the image and the chart are published and signed. checksums.txt gets
@@ -504,4 +526,8 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           cd dist
-          gh release create "$GITHUB_REF_NAME" ./* --title "$GITHUB_REF_NAME" --generate-notes --verify-tag
+          case "$GITHUB_REF_NAME" in
+            *-rc.*) set -- --prerelease --latest=false ;;
+            *) set -- ;;
+          esac
+          gh release create "$GITHUB_REF_NAME" ./* --title "$GITHUB_REF_NAME" --generate-notes --verify-tag "$@"
