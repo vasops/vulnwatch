@@ -115,5 +115,5 @@ helm install vulnwatch-rc oci://ghcr.io/vasops/charts-rc/vulnwatch \
 A release candidate reports and stores findings like any release: give it
 its own release name and volume, and `run.outputs: [stdout]`, instead of
 running it over the state of a production instance. Fixes go to `main`
-through pull requests, then tag `rc.2`. The release itself is the three
+through pull requests, then tag `vX.Y.Z-rc.2`. The release itself is the three
 steps above.

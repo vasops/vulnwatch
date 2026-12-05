@@ -52,8 +52,8 @@ cosign verify ghcr.io/vasops/vulnwatch:<version> \
   --certificate-identity-regexp '^https://github\.com/vasops/vulnwatch/\.github/workflows/ci\.yml@refs/tags/v'
 ```
 
-The same flags verify the chart (`ghcr.io/vasops/charts/vulnwatch:<version>`;
-a release candidate's is `ghcr.io/vasops/charts-rc/vulnwatch:<version>`)
+The same flags verify the chart (`ghcr.io/vasops/charts/vulnwatch:<version>`,
+or `ghcr.io/vasops/charts-rc/vulnwatch:<version>` for a release candidate)
 and the image's SBOM attestation (`cosign verify-attestation --type cyclonedx`).
 Release binaries are covered by the signed `checksums.txt`:
 
