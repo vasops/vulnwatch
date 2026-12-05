@@ -89,3 +89,31 @@ Between releases the version is `vX.Y.Z-dev` and `main` builds are
    jobs; to redo a release, delete the GitHub release first (the image and
    chart tags are pushed again), or cut a new patch version.
 3. Set the next `-dev` version in both files.
+
+### Release candidates
+
+To try a release before it is cut, tag a commit of `main` while the version
+is still `vX.Y.Z-dev`; no version bump is needed:
+
+```sh
+git tag vX.Y.Z-rc.1 && git push origin vX.Y.Z-rc.1
+```
+
+The `ci` workflow builds, scans and signs it like a release. What differs:
+
+| Artifact       | Release candidate                                                                                |
+| -------------- | ------------------------------------------------------------------------------------------------ |
+| Image          | `ghcr.io/vasops/vulnwatch:X.Y.Z-rc.1`, the same repository as releases                           |
+| Chart          | `oci://ghcr.io/vasops/charts-rc/vulnwatch`, its own repository, so Artifact Hub does not list it |
+| GitHub release | marked as a pre-release, never the latest one                                                    |
+
+```sh
+helm install vulnwatch-rc oci://ghcr.io/vasops/charts-rc/vulnwatch \
+  --version X.Y.Z-rc.1 -n vulnwatch-rc --create-namespace -f values.yaml
+```
+
+A release candidate reports and stores findings like any release: give it
+its own release name and volume, and `run.outputs: [stdout]`, instead of
+running it over the state of a production instance. Fixes go to `main`
+through pull requests, then tag `rc.2`. The release itself is the three
+steps above.
