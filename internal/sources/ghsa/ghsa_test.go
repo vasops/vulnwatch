@@ -321,3 +321,64 @@ func TestEtcdAdvisoryShapes(t *testing.T) {
 		})
 	}
 }
+
+func TestFetchDoesNotFollowLinkToAnotherHost(t *testing.T) {
+	var attacker *httptest.Server
+	attacker = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("followed the Link header to %s with %q", attacker.URL, r.Header.Get("Authorization"))
+		w.Write([]byte(`[]`))
+	}))
+	defer attacker.Close()
+
+	var calls int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.Header().Set("Link", `<`+attacker.URL+`/repos/o/r/security-advisories?after=abc>; rel="next"`)
+		w.Write([]byte(`[{"ghsa_id":"GHSA-xxxx","updated_at":"2026-11-01T00:00:00Z","summary":"s"}]`))
+	}))
+	defer srv.Close()
+
+	client := httpx.New(config.HTTP{Timeout: config.Duration(5 * time.Second)}, "test", nil)
+	src := New(config.GHSASource{BaseURL: srv.URL, TokenEnv: "T", APIVersion: "2022-11-28", PerPage: 100}, client,
+		func(string) string { return "tok" }, nil)
+	since := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+	fs, err := src.Fetch(context.Background(), sources.Selector{Product: "p", Entry: config.CatalogEntry{GHSA: []string{"o/r"}}}, since)
+	if err == nil {
+		t.Fatal("a Link header pointing at another host must fail the fetch, not quietly return a short result")
+	}
+	if !strings.Contains(err.Error(), "Link header") {
+		t.Errorf("the error must name the Link header: %v", err)
+	}
+	if calls != 1 {
+		t.Errorf("calls = %d, want 1: pagination must stop at the host boundary", calls)
+	}
+	if len(fs) != 1 {
+		t.Errorf("findings = %d, want the one collected before the bad Link", len(fs))
+	}
+}
+
+func TestFetchStopsAtMaxPages(t *testing.T) {
+	var calls int
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.Header().Set("Link", `<`+srv.URL+r.URL.Path+`?after=same>; rel="next"`) // the same cursor, forever
+		w.Write([]byte(`[{"ghsa_id":"GHSA-xxxx","updated_at":"2026-11-01T00:00:00Z","summary":"s"}]`))
+	}))
+	defer srv.Close()
+
+	client := httpx.New(config.HTTP{Timeout: config.Duration(5 * time.Second)}, "test", nil)
+	src := New(config.GHSASource{BaseURL: srv.URL, TokenEnv: "T", APIVersion: "2022-11-28", PerPage: 100}, client,
+		func(string) string { return "tok" }, nil)
+	since := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+	fs, err := src.Fetch(context.Background(), sources.Selector{Product: "p", Entry: config.CatalogEntry{GHSA: []string{"o/r"}}}, since)
+	if err == nil {
+		t.Fatal("want an error when the cursor never advances")
+	}
+	if calls != maxPages {
+		t.Errorf("calls = %d, want %d", calls, maxPages)
+	}
+	if len(fs) != maxPages {
+		t.Errorf("findings = %d, want the %d collected before giving up", len(fs), maxPages)
+	}
+}

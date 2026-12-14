@@ -9,6 +9,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"regexp"
 	"slices"
 	"strings"
@@ -25,6 +26,10 @@ import (
 )
 
 const Name = "ghsa"
+
+// maxPages bounds the Link-header walk: a server that echoes the same
+// cursor would otherwise loop until the run deadline.
+const maxPages = 50
 
 type Source struct {
 	cfg      config.GHSASource
@@ -91,19 +96,26 @@ func (s *Source) Fetch(ctx context.Context, sel sources.Selector, since time.Tim
 			s.log.Warn("no GitHub token set; using unauthenticated API (60 requests/hour)", "source", Name, "env", s.cfg.TokenEnv)
 		})
 	}
+	base, err := url.Parse(strings.TrimRight(s.cfg.BaseURL, "/"))
+	if err != nil {
+		return nil, fmt.Errorf("base_url: %w", err)
+	}
 	var out []finding.Finding
 	for _, repo := range sel.Entry.GHSA {
-		url := fmt.Sprintf("%s/repos/%s/security-advisories?state=published&sort=updated&direction=desc&per_page=%d",
-			strings.TrimRight(s.cfg.BaseURL, "/"), repo, max(s.cfg.PerPage, 1))
-		for url != "" {
-			var page []advisory
-			h, err := s.client.GetJSON(ctx, url, headers, &page)
+		next := fmt.Sprintf("%s/repos/%s/security-advisories?state=published&sort=updated&direction=desc&per_page=%d",
+			base.String(), repo, max(s.cfg.PerPage, 1))
+		for page := 1; next != ""; page++ {
+			if page > maxPages {
+				return out, fmt.Errorf("%s: more than %d pages", repo, maxPages)
+			}
+			var advisories []advisory
+			h, err := s.client.GetJSON(ctx, next, headers, &advisories)
 			if err != nil {
 				return out, fmt.Errorf("%s: %w", repo, err)
 			}
-			url = ""
+			next = ""
 			older := false
-			for _, a := range page {
+			for _, a := range advisories {
 				if a.UpdatedAt != nil && a.UpdatedAt.Before(since) {
 					older = true // sorted by updated desc: the rest is older too
 					break
@@ -114,13 +126,34 @@ func (s *Source) Fetch(ctx context.Context, sel sources.Selector, since time.Tim
 				out = append(out, toFinding(sel.Product, a))
 			}
 			if !older {
-				if m := linkNext.FindStringSubmatch(h.Get("Link")); m != nil {
-					url = m[1]
+				next, err = nextPage(h.Get("Link"), base)
+				if err != nil {
+					return out, fmt.Errorf("%s: %w", repo, err)
 				}
 			}
 		}
 	}
 	return out, nil
+}
+
+// nextPage returns the Link header's next URL when it stays on base's host,
+// and "" when there is no next page. The request carries the GitHub token,
+// so a server-supplied URL pointing elsewhere would send the credential to
+// that host: that is an error rather than a quiet stop, which would hide
+// the missing advisories behind a shorter result.
+func nextPage(link string, base *url.URL) (string, error) {
+	m := linkNext.FindStringSubmatch(link)
+	if m == nil {
+		return "", nil
+	}
+	u, err := url.Parse(m[1])
+	if err != nil {
+		return "", fmt.Errorf("parse the Link header: %w", err)
+	}
+	if u.Scheme != base.Scheme || u.Host != base.Host {
+		return "", fmt.Errorf("the Link header points at %s://%s, not %s://%s", u.Scheme, u.Host, base.Scheme, base.Host)
+	}
+	return u.String(), nil
 }
 
 func toFinding(product string, a advisory) finding.Finding {
