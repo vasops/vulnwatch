@@ -24,6 +24,10 @@ import (
 // Name is the source name of kernel findings.
 const Name = "os"
 
+// maxPages bounds the page_token walk: a server that echoes the same token
+// would otherwise loop until the run deadline.
+const maxPages = 100
+
 // distro describes where OSV keeps a distribution's kernel data.
 type distro struct {
 	ecosystem func(release string) string
@@ -129,16 +133,28 @@ func (s *Source) Fetch(ctx context.Context, sel sources.Selector, _ time.Time) (
 	eco, pkg := d.ecosystem(o.Release), cmp.Or(o.KernelPackage, d.kernel)
 	byCVE := map[string]*finding.Finding{}
 	var order []string
+	// collected returns what the completed versions produced, so a failure on
+	// the last of several kernel versions does not discard the rest.
+	collected := func() []finding.Finding {
+		out := make([]finding.Finding, 0, len(order))
+		for _, id := range order {
+			out = append(out, *byCVE[id])
+		}
+		return out
+	}
 	for _, v := range sel.Versions {
 		var q query
 		q.Package.Ecosystem, q.Package.Name, q.Version = eco, pkg, v
-		for {
+		for page := 1; ; page++ {
+			if page > maxPages {
+				return collected(), fmt.Errorf("%s/%s %s: more than %d pages", eco, pkg, v, maxPages)
+			}
 			var resp struct {
 				Vulns         []record `json:"vulns"`
 				NextPageToken string   `json:"next_page_token"`
 			}
 			if err := s.client.PostJSON(ctx, s.baseURL+"/query", q, &resp); err != nil {
-				return nil, fmt.Errorf("%s/%s %s: %w", eco, pkg, v, err)
+				return collected(), fmt.Errorf("%s/%s %s: %w", eco, pkg, v, err)
 			}
 			for _, r := range resp.Vulns {
 				for _, f := range toFindings(sel.Product, d, eco, pkg, r) {
@@ -156,11 +172,7 @@ func (s *Source) Fetch(ctx context.Context, sel sources.Selector, _ time.Time) (
 			q.PageToken = resp.NextPageToken
 		}
 	}
-	out := make([]finding.Finding, 0, len(order))
-	for _, id := range order {
-		out = append(out, *byCVE[id])
-	}
-	return out, nil
+	return collected(), nil
 }
 
 // toFindings turns a record (a CVE in Debian and Ubuntu, an advisory listing

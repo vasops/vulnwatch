@@ -129,3 +129,40 @@ func TestKernelTitle(t *testing.T) {
 		t.Fatalf("advisory title %q", title)
 	}
 }
+
+// A server that keeps echoing a page token must not hold the run until the
+// deadline. The cap is an error, and what the earlier kernel versions
+// produced comes back with it: a failure on the last version must not
+// discard the findings already collected for the others.
+func TestFetchCapsPagesAndKeepsWhatItCollected(t *testing.T) {
+	good := []obj{{"id": "DEBIAN-CVE-2026-1000", "upstream": []string{"CVE-2026-1000"}, "summary": "kernel: bug",
+		"modified": "2026-11-01T00:00:00Z", "affected": []obj{affected("Debian:13", "linux", "6.12.62-1", nil)}}}
+	var calls int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		var q obj
+		json.NewDecoder(r.Body).Decode(&q)
+		if q["version"] == "6.12.48" { // the first version answers in one page
+			json.NewEncoder(w).Encode(obj{"vulns": good})
+			return
+		}
+		json.NewEncoder(w).Encode(obj{"vulns": []obj{}, "next_page_token": "same"}) // the second never advances
+	}))
+	defer srv.Close()
+	c := httpx.New(config.HTTP{Timeout: config.Duration(5 * time.Second), MaxResponseBytes: 1 << 20}, "test", nil)
+	o := &config.StackOS{Name: "debian", Release: "13", Kernel: "6.12.48 || 6.12.62"}
+	fs, err := New(srv.URL, c).Fetch(context.Background(),
+		sources.Selector{Product: "debian-13-kernel", OS: o, Versions: []string{"6.12.48", "6.12.62"}}, time.Time{})
+	if err == nil {
+		t.Fatal("want an error when the page token never advances")
+	}
+	if !strings.Contains(err.Error(), "more than") {
+		t.Errorf("the error must say the page cap was hit: %v", err)
+	}
+	if len(fs) != 1 || fs[0].ID != "CVE-2026-1000" {
+		t.Errorf("findings = %+v, want the one collected for the first kernel version", fs)
+	}
+	if calls != 1+maxPages {
+		t.Errorf("calls = %d, want %d", calls, 1+maxPages)
+	}
+}
