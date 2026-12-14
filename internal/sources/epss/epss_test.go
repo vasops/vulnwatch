@@ -52,3 +52,28 @@ func TestChunk(t *testing.T) {
 		}
 	}
 }
+
+// The pipeline puts an enricher's error into a log line and into a warning
+// that other code parses by prefix, so several failed batches must still
+// produce one line.
+func TestEnrichReportsFailuresOnOneLine(t *testing.T) {
+	var calls int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	defer srv.Close()
+	e := New(config.EPSSSource{BaseURL: srv.URL, BatchSize: 1},
+		httpx.New(config.HTTP{Timeout: config.Duration(5 * time.Second)}, "test", nil))
+	fs := []finding.Finding{{ID: "CVE-2026-1000"}, {ID: "CVE-2026-2000"}, {ID: "CVE-2026-3000"}}
+	err := e.Enrich(context.Background(), fs)
+	if err == nil {
+		t.Fatal("want an error when every batch fails")
+	}
+	if calls < 2 {
+		t.Fatalf("want each batch attempted, got %d calls", calls)
+	}
+	if strings.Contains(err.Error(), "\n") {
+		t.Errorf("the error spans several lines:\n%s", err.Error())
+	}
+}

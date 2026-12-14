@@ -3,7 +3,10 @@ package kev
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -15,10 +18,7 @@ import (
 	"github.com/vasops/vulnwatch/internal/sources"
 )
 
-const (
-	Name     = "kev"
-	cacheKey = "kev:catalog"
-)
+const Name = "kev"
 
 type Enricher struct {
 	cfg    config.KEVSource
@@ -71,7 +71,7 @@ func (e *Enricher) load(ctx context.Context) (map[string]string, error) {
 		staleAt time.Time
 	)
 	if e.cache != nil {
-		body, at, ok, err := e.cache.GetCache(ctx, cacheKey)
+		body, at, ok, err := e.cache.GetCache(ctx, e.cacheKey())
 		switch {
 		case err != nil:
 			e.log.Warn("KEV cache read failed", "source", Name, "err", err)
@@ -101,11 +101,24 @@ func decode(body []byte) (map[string]string, error) {
 	if err := json.Unmarshal(body, &c); err != nil {
 		return nil, fmt.Errorf("decode KEV catalog: %w", err)
 	}
+	if len(c.Vulnerabilities) == 0 {
+		// A changed format and an empty answer look the same, and CISA's
+		// catalog is never empty: don't cache one over a good catalog and
+		// don't let it silently stop flagging.
+		return nil, errors.New("the KEV catalog lists no vulnerabilities")
+	}
 	added := make(map[string]string, len(c.Vulnerabilities))
 	for _, v := range c.Vulnerabilities {
 		added[v.CVEID] = v.DateAdded
 	}
 	return added, nil
+}
+
+// cacheKey includes the URL: a catalog cached for another address is not
+// this one's.
+func (e *Enricher) cacheKey() string {
+	sum := sha256.Sum256([]byte(e.cfg.URL))
+	return "kev:catalog:" + hex.EncodeToString(sum[:6])
 }
 
 // download fetches and decodes the catalog; only a valid one is cached.
@@ -123,7 +136,7 @@ func (e *Enricher) download(ctx context.Context) (map[string]string, error) {
 		return nil, err
 	}
 	if e.cache != nil {
-		if err := e.cache.PutCache(ctx, cacheKey, body); err != nil {
+		if err := e.cache.PutCache(ctx, e.cacheKey(), body); err != nil {
 			e.log.Warn("KEV cache write failed", "source", Name, "err", err)
 		}
 	}

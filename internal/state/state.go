@@ -91,6 +91,10 @@ const (
 type Store struct {
 	db       *sql.DB
 	readOnly bool
+	// Resolved once at Open: a read-only store may be opened on a database
+	// that predates these columns, and the schema cannot change afterwards.
+	hasDetail   bool
+	hasClosures bool
 }
 
 // Open opens (and migrates) the state DB. With readOnly (dry runs), the file
@@ -121,7 +125,33 @@ func Open(ctx context.Context, path string, readOnly bool) (*Store, error) {
 			return nil, fmt.Errorf("migrate state db %s: %w", path, err)
 		}
 	}
-	return &Store{db: db, readOnly: readOnly}, nil
+	st := &Store{db: db, readOnly: readOnly}
+	if err := st.readSchema(ctx); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("read state db schema %s: %w", path, err)
+	}
+	return st, nil
+}
+
+// readSchema records which post-first-release columns this database has.
+func (s *Store) readSchema(ctx context.Context) error {
+	ok, err := hasColumn(ctx, s.db, "reported", "detail")
+	if err != nil {
+		return err
+	}
+	s.hasDetail = ok
+	s.hasClosures = true
+	for _, c := range []string{"last_open", "closed_at", "closed_reason"} {
+		ok, err := hasColumn(ctx, s.db, "reported", c)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			s.hasClosures = false
+			break
+		}
+	}
+	return nil
 }
 
 // checkVersion refuses a DB written by a newer vulnwatch.
@@ -186,10 +216,6 @@ func hasColumn(ctx context.Context, db *sql.DB, table, column string) (bool, err
 	var n int
 	err := db.QueryRowContext(ctx, `SELECT count(*) FROM pragma_table_info(?) WHERE name = ?`, table, column).Scan(&n)
 	return n > 0, err
-}
-
-func hasDetail(ctx context.Context, db *sql.DB) (bool, error) {
-	return hasColumn(ctx, db, "reported", "detail")
 }
 
 func (s *Store) Close() error { return s.db.Close() }
@@ -276,7 +302,7 @@ func (s *Store) Lookup(ctx context.Context, product string, ids []string) (*Prio
 			snap, hash, first string
 			detail            sql.NullString
 		)
-		err = s.db.QueryRowContext(ctx, `SELECT snapshot, hash, first_reported, `+s.detailColumn(ctx)+` FROM reported WHERE product = ? AND id = ?`,
+		err = s.db.QueryRowContext(ctx, `SELECT snapshot, hash, first_reported, `+s.detailColumn()+` FROM reported WHERE product = ? AND id = ?`,
 			product, canon).Scan(&snap, &hash, &first, &detail)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
@@ -303,8 +329,8 @@ func (s *Store) Lookup(ctx context.Context, product string, ids []string) (*Prio
 }
 
 // detailColumn is "detail", or NULL on a read-only DB that predates it.
-func (s *Store) detailColumn(ctx context.Context) string {
-	if ok, err := hasDetail(ctx, s.db); err == nil && ok {
+func (s *Store) detailColumn() string {
+	if s.hasDetail {
 		return "detail"
 	}
 	return "NULL"
@@ -642,8 +668,8 @@ type openState struct {
 // Rows written before details were stored are skipped; a read-only store
 // opened on such an old DB returns nothing.
 func (s *Store) ListReported(ctx context.Context) ([]Reported, error) {
-	if ok, err := hasDetail(ctx, s.db); err != nil || !ok {
-		return nil, err
+	if !s.hasDetail {
+		return nil, nil
 	}
 	return s.listReported(ctx, false)
 }
@@ -651,13 +677,10 @@ func (s *Store) ListReported(ctx context.Context) ([]Reported, error) {
 // listReported reads the rows with a stored detail, only the closed ones
 // with closedOnly.
 func (s *Store) listReported(ctx context.Context, closedOnly bool) ([]Reported, error) {
-	cols, err := s.closureColumns(ctx)
-	if err != nil {
-		return nil, err
-	}
+	cols := s.closureColumns()
 	q := `SELECT product, id, first_reported, detail, ` + cols + ` FROM reported WHERE detail IS NOT NULL`
 	if closedOnly {
-		if cols == noClosureColumns {
+		if !s.hasClosures {
 			return nil, nil // a read-only DB from before closures were tracked
 		}
 		q += ` AND closed_at IS NOT NULL`
@@ -703,20 +726,18 @@ const noClosureColumns = "NULL, NULL, NULL"
 
 // closureColumns selects last_open, closed_at and closed_reason, or NULLs on
 // a read-only DB that predates them.
-func (s *Store) closureColumns(ctx context.Context) (string, error) {
-	for _, c := range []string{"last_open", "closed_at", "closed_reason"} {
-		if ok, err := hasColumn(ctx, s.db, "reported", c); err != nil || !ok {
-			return noClosureColumns, err
-		}
+func (s *Store) closureColumns() string {
+	if !s.hasClosures {
+		return noClosureColumns
 	}
-	return "last_open, closed_at, closed_reason", nil
+	return "last_open, closed_at, closed_reason"
 }
 
 // ClosedBetween returns the findings closed after from and up to until,
 // with their stored detail, in order of closure.
 func (s *Store) ClosedBetween(ctx context.Context, from, until time.Time) ([]Reported, error) {
-	if ok, err := hasDetail(ctx, s.db); err != nil || !ok {
-		return nil, err
+	if !s.hasDetail {
+		return nil, nil
 	}
 	rs, err := s.listReported(ctx, true)
 	if err != nil {

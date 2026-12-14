@@ -7,6 +7,7 @@ package epss
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"strconv"
@@ -54,6 +55,9 @@ func (e *Enricher) Enrich(ctx context.Context, fs []finding.Finding) error {
 			}
 		}
 	}
+	// A failed batch does not discard the scores the others returned: a
+	// partial answer is better than the state fallback the pipeline uses.
+	var errs []error
 	scores := map[string]score{}
 	for _, batch := range chunk(cves, max(e.cfg.BatchSize, 1), maxParamLen) {
 		q := url.Values{}
@@ -61,13 +65,15 @@ func (e *Enricher) Enrich(ctx context.Context, fs []finding.Finding) error {
 		q.Set("limit", strconv.Itoa(len(batch)))
 		var resp response
 		if _, err := e.client.GetJSON(ctx, e.cfg.BaseURL+"?"+q.Encode(), nil, &resp); err != nil {
-			return err
+			errs = append(errs, err)
+			continue
 		}
 		for _, d := range resp.Data {
 			ep, err1 := strconv.ParseFloat(d.EPSS, 64)
 			pc, err2 := strconv.ParseFloat(d.Percentile, 64)
 			if err1 != nil || err2 != nil {
-				return fmt.Errorf("epss: bad numbers for %s", d.CVE)
+				errs = append(errs, fmt.Errorf("epss: bad numbers for %s", d.CVE))
+				continue
 			}
 			scores[d.CVE] = score{ep, pc}
 		}
@@ -79,7 +85,17 @@ func (e *Enricher) Enrich(ctx context.Context, fs []finding.Finding) error {
 			}
 		}
 	}
-	return nil
+	if len(errs) == 0 {
+		return nil
+	}
+	// One line, as in the exploits enricher: the pipeline puts the error in
+	// a log line and in a warning, and errors.Join would separate them with
+	// newlines.
+	msgs := make([]string, len(errs))
+	for i, err := range errs {
+		msgs[i] = strings.Join(strings.Fields(err.Error()), " ")
+	}
+	return errors.New(strings.Join(msgs, "; "))
 }
 
 // chunk splits ids into batches of at most n items whose comma-joined length stays under maxLen.
