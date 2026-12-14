@@ -5,9 +5,9 @@ VERSION       ?= $(shell sed -n 's/^[[:space:]]*Version *= *"\(.*\)"/\1/p' versi
 COMMIT        ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
 DATE          ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 LDFLAGS       := -s -w -X $(PKG)/version.Version=$(VERSION) -X $(PKG)/version.Commit=$(COMMIT) -X $(PKG)/version.Date=$(DATE)
-GOLANGCI      ?= go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
-GOVULNCHECK   ?= go run golang.org/x/vuln/cmd/govulncheck@v1.10.0
-ACTIONLINT    ?= go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
+GOLANGCI      ?= go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
+GOVULNCHECK   ?= go run golang.org/x/vuln/cmd/govulncheck@v1.11.0
+ACTIONLINT    ?= go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
 CAPSLOCK      ?= go run github.com/google/capslock/cmd/capslock@v0.3.4
 # The capability baseline is computed for the release build: linux/amd64,
 # without cgo (CGO_ENABLED=0, as the Makefile sets for capslock).
@@ -17,7 +17,7 @@ FUZZTIME      ?= 60s
 IMAGE         ?= vulnwatch:$(VERSION)
 PLATFORM      ?= linux/amd64
 DOCKER        ?= docker
-ALPINE_IMAGE  ?= alpine:3.22
+ALPINE_IMAGE  ?= alpine:3.25
 
 .PHONY: all lint test build run-dry docker chart-sync chart-check chart-lint version-check clean \
 	actionlint vulncheck capslock capslock-baseline fuzz security landlock-selftest triage-eval
