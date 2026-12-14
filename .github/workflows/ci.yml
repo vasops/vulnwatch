@@ -87,7 +87,12 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go mod verify
-      - run: go test -race -coverprofile=coverage.out ./...
+      # -coverpkg attributes a package's coverage to it whichever test
+      # exercised it: without it, code reached only through another package's
+      # tests (cli through pipeline, catalog through discover) reads as
+      # uncovered and the total understates the suite. ./... rather than a
+      # list, so a new package is counted without editing this.
+      - run: go test -race -coverpkg=./... -coverprofile=coverage.out ./...
       - run: go tool cover -func=coverage.out | tail -1
 
   # Landlock denials (make landlock-selftest without Docker): the test
