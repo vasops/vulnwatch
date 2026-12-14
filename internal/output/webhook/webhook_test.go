@@ -93,7 +93,7 @@ func twoNonP1FindingsReport() report.Report {
 	}, entries)
 }
 
-// Scenario: Souhrn běhu je odeslán jako jeden POST na hlavní URL.
+// The run summary is posted once, to the main URL.
 func TestRenderPostsSummaryOnceToMainURL(t *testing.T) {
 	srv, posted := capture(t)
 	defer srv.Close()
@@ -124,7 +124,7 @@ func TestRenderPostsSummaryOnceToMainURL(t *testing.T) {
 	}
 }
 
-// Scenario: P1 nález jde na alert URL, souhrn na hlavní.
+// A P1 finding goes to the alert URL, the summary to the main one.
 func TestRenderSendsP1ToAlertURLAndSummaryToMainURL(t *testing.T) {
 	main, mainPosted := capture(t)
 	defer main.Close()
@@ -151,7 +151,7 @@ func TestRenderSendsP1ToAlertURLAndSummaryToMainURL(t *testing.T) {
 	}
 }
 
-// Scenario: Bez nastavené alert URL jde P1 na hlavní URL (fallback).
+// Without an alert URL a P1 falls back to the main URL.
 func TestRenderFallsBackToMainURLWithoutAlertURL(t *testing.T) {
 	main, mainPosted := capture(t)
 	defer main.Close()
@@ -177,7 +177,7 @@ func TestRenderFallsBackToMainURLWithoutAlertURL(t *testing.T) {
 	}
 }
 
-// Scenario: Chybějící hlavní URL selhává na startu.
+// A missing main URL fails at startup.
 func TestNewRequiresMainURL(t *testing.T) {
 	_, err := New(config.WebhookOutput{URLEnv: "WEBHOOK_URL"}, Settings{}, nil, nil)
 	if err == nil {
@@ -188,7 +188,7 @@ func TestNewRequiresMainURL(t *testing.T) {
 	}
 }
 
-// Scenario: A configured header with no value fails at startup, instead of
+// A configured header with no value fails at startup, instead of
 // POSTing an empty Authorization and taking a 401 on every run.
 func TestNewRequiresEveryConfiguredHeader(t *testing.T) {
 	cfg := config.WebhookOutput{URLEnv: "WEBHOOK_URL", HeadersEnv: map[string]string{"Authorization": "WEBHOOK_AUTH_HEADER"}}
@@ -201,7 +201,7 @@ func TestNewRequiresEveryConfiguredHeader(t *testing.T) {
 	}
 }
 
-// Scenario: Every header resolved, New accepts it.
+// Every header resolved: New accepts it.
 func TestNewAcceptsResolvedHeaders(t *testing.T) {
 	cfg := config.WebhookOutput{URLEnv: "WEBHOOK_URL", HeadersEnv: map[string]string{"Authorization": "WEBHOOK_AUTH_HEADER"}}
 	s := Settings{URL: "https://hook.example/run", Headers: map[string]string{"Authorization": "Bearer t0ken"}}
@@ -210,7 +210,7 @@ func TestNewAcceptsResolvedHeaders(t *testing.T) {
 	}
 }
 
-// Scenario: Trvalá chyba serveru shodí celý běh.
+// A server that keeps failing fails the whole run.
 func TestRenderFailsAfterRetriesExhausted(t *testing.T) {
 	var calls int
 	var mu sync.Mutex

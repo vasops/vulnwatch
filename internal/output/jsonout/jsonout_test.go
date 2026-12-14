@@ -32,6 +32,14 @@ func TestRender(t *testing.T) {
 	if b, _ := os.ReadFile(path); !bytes.Equal(b, buf.Bytes()) {
 		t.Fatal("file and stdout output differ")
 	}
+	// The report names internal hosts and carries triage summaries.
+	fi, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if perm := fi.Mode().Perm(); perm != 0o600 {
+		t.Errorf("mode %o, want 600", perm)
+	}
 }
 
 func TestRenderTriageUsage(t *testing.T) {

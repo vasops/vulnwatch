@@ -537,7 +537,7 @@ func p1Alerts(r report.Report) []alert {
 		})
 	}
 	history := slices.DeleteFunc(slices.Clone(r.Open), func(it report.OpenItem) bool { return it.Priority != "P1" || !it.FirstSeen })
-	findings := report.OpenFindings(history, historyAction)
+	findings := report.OpenFindings(history, report.Action)
 	if len(findings) > maxHistoryCards {
 		return append(out, historyAlert(findings))
 	}
@@ -593,17 +593,6 @@ func affectedList[T any](f report.Finding[T]) string {
 		return ""
 	}
 	return strings.Join(fitLines(nil, f.Lines, func(l report.Line) string { return affectedLine(l, f, "• ") }, "", maxAffectedText), "\n")
-}
-
-// historyAction is Claude's action, else a generic one from the fixes.
-func historyAction(it report.OpenItem) string {
-	switch {
-	case it.Action != "":
-		return it.Action
-	case len(it.Fixed) > 0:
-		return "Upgrade to a fixed version: " + strings.Join(it.Fixed, ", ") + "."
-	}
-	return "No fix released yet: check the advisory for mitigations."
 }
 
 // maxHistoryEntryText keeps one finding's scope lines on the history card
@@ -744,7 +733,7 @@ func alertCard(c card, dash string, maxText int) []slack.Block {
 	switch {
 	case len(c.fixed) > 0:
 		fixed = fixedIn(c.constraint, c.fixed)
-	case c.imageOnly && c.packages[0].Fixed != "":
+	case c.imageOnly && len(c.packages) > 0 && c.packages[0].Fixed != "":
 		fixed = c.packages[0].Name + " " + c.packages[0].Fixed
 	}
 	var exploit []string

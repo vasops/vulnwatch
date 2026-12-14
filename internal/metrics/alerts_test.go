@@ -61,7 +61,7 @@ func publicExploitAlert(t *testing.T, alerts []chartAlert) chartAlert {
 	return chartAlert{}
 }
 
-// Scenario: alert na veřejný exploit. With the default values the chart has
+// With the default values the chart has
 // its own warning alert over findings_open_public_exploit; its expression
 // leaves out products the KEV alert (or the P1 alert) already reports.
 func TestPublicExploitAlert(t *testing.T) {

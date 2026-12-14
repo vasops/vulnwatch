@@ -3,6 +3,7 @@
 package rss
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"net/http"
@@ -27,6 +28,7 @@ func (s *Source) Name() string { return Name }
 
 func (s *Source) Fetch(ctx context.Context, sel sources.Selector, since time.Time) ([]finding.Finding, error) {
 	var out []finding.Finding
+	parser := gofeed.NewParser() // one per Fetch, not one per feed
 	for _, feedURL := range sel.Entry.RSS {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, feedURL, nil)
 		if err != nil {
@@ -37,7 +39,7 @@ func (s *Source) Fetch(ctx context.Context, sel sources.Selector, since time.Tim
 		if err != nil {
 			return out, err
 		}
-		feed, err := gofeed.NewParser().ParseString(string(body))
+		feed, err := parser.Parse(bytes.NewReader(body)) // not ParseString: no second copy of the body
 		if err != nil {
 			return out, fmt.Errorf("parse %s: %w", httpx.RedactURL(feedURL), err)
 		}
@@ -71,7 +73,7 @@ func toFinding(product string, it *gofeed.Item, since time.Time) (finding.Findin
 		ID:          id,
 		Product:     product,
 		Title:       it.Title,
-		Description: sources.Truncate(text, 4000),
+		Description: sources.Truncate(text, sources.MaxDescription),
 		Published:   published,
 		Modified:    changed,
 		References:  []string{it.Link},

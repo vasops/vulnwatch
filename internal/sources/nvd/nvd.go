@@ -272,11 +272,11 @@ func toFinding(product, selector string, c cve) (f finding.Finding, ok bool) {
 	}
 	for _, d := range c.Descriptions {
 		if d.Lang == "en" {
-			f.Description = sources.Truncate(d.Value, 4000)
+			f.Description = sources.Truncate(d.Value, sources.MaxDescription)
 			break
 		}
 	}
-	f.Title = sources.Truncate(sources.Headline(f.Description), 160)
+	f.Title = sources.Truncate(sources.Headline(f.Description), sources.MaxTitle)
 	for _, ms := range [][]cvssMetric{c.Metrics.V31, c.Metrics.V40, c.Metrics.V30, c.Metrics.V2} {
 		if m, ok := pickMetric(ms); ok {
 			f.CVSS, f.CVSSVector = m.CVSSData.BaseScore, m.CVSSData.VectorString

@@ -149,21 +149,11 @@ func Audit(ctx context.Context, srcs []sources.Source, enr []sources.Enricher, p
 	for _, p := range products {
 		r := results[p.Key()]
 		slices.SortStableFunc(r.Findings, func(a, b AuditFinding) int {
-			return cmp.Or(cmp.Compare(a.Match, b.Match), cmp.Compare(a.Priority, b.Priority), boolFirst(a.KEV, b.KEV),
+			return cmp.Or(cmp.Compare(a.Match, b.Match), cmp.Compare(a.Priority, b.Priority), report.BoolFirst(a.KEV, b.KEV),
 				cmp.Compare(b.CVSS, a.CVSS), cmp.Compare(a.ID, b.ID))
 		})
 		out = append(out, *r)
 	}
 	slices.Sort(warnings)
 	return out, warnings, nil
-}
-
-func boolFirst(a, b bool) int {
-	switch {
-	case a == b:
-		return 0
-	case a:
-		return -1
-	}
-	return 1
 }

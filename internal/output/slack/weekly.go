@@ -33,7 +33,7 @@ func groupWeekly(w *report.Weekly) weeklyFindings {
 	g := weeklyFindings{
 		open:    sum(w.OpenCounts),
 		fresh:   report.OpenFindings(w.New, func(it report.OpenItem) string { return it.Action }),
-		longest: report.OpenFindings(w.Oldest, historyAction),
+		longest: report.OpenFindings(w.Oldest, report.Action),
 		closed:  report.ClosedFindings(w.Closed),
 	}
 	g.freshCount, g.gone = report.Count(g.fresh), report.Count(g.closed)

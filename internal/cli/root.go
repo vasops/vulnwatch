@@ -48,6 +48,9 @@ type app struct {
 	stderr io.Writer
 	getenv func(string) string
 	log    *slog.Logger
+	// envErr is a bad boolean env var, reported in PersistentPreRunE:
+	// flag defaults are read while the commands are still being built.
+	envErr error
 }
 
 // Execute runs the CLI and returns the process exit code.
@@ -68,13 +71,20 @@ func envOr(getenv func(string) string, key, def string) string {
 	return def
 }
 
-// envBool reports whether key is set to a true value (1, true, yes).
-func envBool(getenv func(string) string, key string) bool {
-	switch strings.ToLower(strings.TrimSpace(getenv(key))) {
-	case "1", "true", "yes":
-		return true
+// envBool reads a boolean env var, accepting the same spellings as
+// --landlock. An unset var is false; an unrecognised one is an error rather
+// than a silent false: the flags it backs decide what gets scanned.
+func envBool(getenv func(string) string, key string) (bool, error) {
+	switch v := strings.ToLower(strings.TrimSpace(getenv(key))); v {
+	case "":
+		return false, nil
+	case "1", "true", "yes", "on":
+		return true, nil
+	case "0", "false", "no", "off":
+		return false, nil
+	default:
+		return false, fmt.Errorf("env %s: want true or false, got %q", key, v)
 	}
-	return false
 }
 
 func newRootCmd(out, errOut io.Writer, getenv func(string) string) *cobra.Command {
@@ -85,6 +95,10 @@ func newRootCmd(out, errOut io.Writer, getenv func(string) string) *cobra.Comman
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
+			// Reported here: flag defaults are built before cobra can fail.
+			if a.envErr != nil {
+				return a.envErr
+			}
 			if err := a.setupLogging(); err != nil {
 				return err
 			}
@@ -106,7 +120,9 @@ func newRootCmd(out, errOut io.Writer, getenv func(string) string) *cobra.Comman
 		"config file(s) layered over the built-in one: http, run, triage, outputs, product defaults; repeat to layer more (env "+envAppConfig+", comma-separated)")
 	pf.StringArrayVar(&a.sourcesPaths, "sources", splitList(getenv(envSources)),
 		"sources file(s) layered over the built-in one: advisory sources, product catalog, helm chart mapping; repeat to layer more (env "+envSources+", comma-separated)")
-	pf.BoolVar(&a.noDefaults, "no-defaults", envBool(getenv, envNoDefaults),
+	noDefaults, envErr := envBool(getenv, envNoDefaults)
+	a.envErr = envErr
+	pf.BoolVar(&a.noDefaults, "no-defaults", noDefaults,
 		"don't use the built-in config.yaml and sources.yaml; --app-config and --sources are then required (env "+envNoDefaults+")")
 	pf.StringVar(&a.stateDB, "state-db", envOr(getenv, envStateDB, "./vulnwatch.db"), "SQLite state database (env "+envStateDB+")")
 	pf.StringVar(&a.logLevel, "log-level", envOr(getenv, envLogLevel, "info"),

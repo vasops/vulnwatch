@@ -18,8 +18,19 @@ func FuzzParseStack(f *testing.F) {
 		if err != nil || s == nil {
 			return
 		}
+		// A scope prefix is the state key of a tenant's environment: two
+		// distinct scopes sharing one would merge their findings, and an
+		// unstable one would reopen every finding on the next run.
+		seen := map[string]bool{}
 		for _, sc := range s.Scopes() {
-			_ = sc.Scope.Prefix()
+			p := sc.Scope.Prefix()
+			if seen[p] {
+				t.Fatalf("two scopes share the prefix %q in:\n%s", p, b)
+			}
+			seen[p] = true
+			if got := sc.Scope.Prefix(); got != p {
+				t.Fatalf("prefix is not stable: %q then %q", p, got)
+			}
 		}
 	})
 }

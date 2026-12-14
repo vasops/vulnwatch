@@ -86,7 +86,6 @@ type cvss struct {
 const cisaADP = "CISA-ADP"
 
 var (
-	idRe     = regexp.MustCompile(`^CVE-\d{4}-\d{4,}$`)
 	recordRe = regexp.MustCompile(`(?:^|/)CVE-\d{4}-\d{4,}\.json$`)
 )
 
@@ -96,7 +95,7 @@ func decode(b []byte) (*record, error) {
 	if err := json.Unmarshal(b, &r); err != nil {
 		return nil, err
 	}
-	if !idRe.MatchString(r.Metadata.ID) {
+	if !finding.IsCVEID(r.Metadata.ID) {
 		return nil, fmt.Errorf("not a CVE ID: %q", r.Metadata.ID)
 	}
 	return &r, nil
@@ -168,7 +167,7 @@ func parseTime(s string) time.Time {
 // path is where the record lives in the repository: 2026/119xxx/CVE-2026-119618.json.
 func path(id string) string {
 	parts := strings.Split(id, "-")
-	n, _ := strconv.Atoi(parts[2]) // checked by idRe
+	n, _ := strconv.Atoi(parts[2]) // checked by finding.IsCVEID
 	return fmt.Sprintf("%s/%dxxx/%s.json", parts[1], n/1000, id)
 }
 
@@ -281,8 +280,6 @@ func (m matcher) matches(a affected) bool {
 	return false
 }
 
-const maxDescription = 4000 // runes, as the NVD source keeps
-
 // toFinding converts a record for one product from the affected entries
 // that are the product's (not the whole record). ok is false for rejected
 // records, records that don't name the product, and records whose entries
@@ -310,13 +307,13 @@ func toFinding(product string, r *record, m matcher) (f finding.Finding, ok bool
 	}
 	for _, d := range cna.Descriptions {
 		if strings.HasPrefix(strings.ToLower(d.Lang), "en") {
-			f.Description = sources.Truncate(strings.TrimSpace(d.Value), maxDescription)
+			f.Description = sources.Truncate(strings.TrimSpace(d.Value), sources.MaxDescription)
 			break
 		}
 	}
-	f.Title = sources.Truncate(strings.TrimSpace(cna.Title), 160)
+	f.Title = sources.Truncate(strings.TrimSpace(cna.Title), sources.MaxTitle)
 	if f.Title == "" {
-		f.Title = sources.Truncate(sources.Headline(f.Description), 160)
+		f.Title = sources.Truncate(sources.Headline(f.Description), sources.MaxTitle)
 	}
 	for _, ref := range cna.References {
 		f.References = append(f.References, ref.URL)

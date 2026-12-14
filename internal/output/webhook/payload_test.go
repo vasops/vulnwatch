@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/vasops/vulnwatch/internal/report"
 	"github.com/vasops/vulnwatch/internal/report/reporttest"
 )
 
@@ -119,7 +118,7 @@ func TestP1PayloadsNewFinding(t *testing.T) {
 
 // A P1 found by a full-history check (FirstSeen) is news too, with a
 // generated action when it was never triaged (same fallback as the Slack
-// P1 card's historyAction).
+// P1 card's action).
 func TestP1PayloadsIncludesFullHistoryFind(t *testing.T) {
 	rep := reporttest.Sample()
 	for i := range rep.Open {
@@ -145,21 +144,6 @@ func TestP1PayloadsIncludesFullHistoryFind(t *testing.T) {
 	}
 	if history.Action != "No fix released yet: check the advisory for mitigations." {
 		t.Errorf("action = %q", history.Action)
-	}
-}
-
-func TestHistoryActionFallsBackByFixedVersions(t *testing.T) {
-	triaged := report.OpenItem{Action: "Patch now."}
-	if got := historyAction(triaged); got != "Patch now." {
-		t.Errorf("triaged action = %q, want %q", got, triaged.Action)
-	}
-	fixed := report.OpenItem{Fixed: []string{"1.2.3", "1.1.9"}}
-	if got, want := historyAction(fixed), "Upgrade to a fixed version: 1.2.3, 1.1.9."; got != want {
-		t.Errorf("fixed-versions action = %q, want %q", got, want)
-	}
-	none := report.OpenItem{}
-	if got, want := historyAction(none), "No fix released yet: check the advisory for mitigations."; got != want {
-		t.Errorf("no-fix action = %q, want %q", got, want)
 	}
 }
 
