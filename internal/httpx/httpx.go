@@ -34,6 +34,9 @@ type Client struct {
 	maxBody int64
 	cfg     config.HTTP
 	logger  *slog.Logger
+	// secretURL reports whether the request URL authenticates by itself, so
+	// its path must not reach a log or an error (incoming webhooks).
+	secretURL bool
 }
 
 // New builds a Client from the http config section. version replaces the
@@ -44,8 +47,8 @@ func New(cfg config.HTTP, version string, logger *slog.Logger) *Client {
 		maxBody = 64 << 20
 	}
 	return &Client{
-		hc:      retrying(cfg, logger, false),
-		dl:      retrying(cfg, logger, true),
+		hc:      retrying(cfg, logger, false, false),
+		dl:      retrying(cfg, logger, true, false),
 		idle:    cfg.Timeout.D(),
 		ua:      strings.ReplaceAll(cfg.UserAgent, "{{version}}", version),
 		maxBody: maxBody,
@@ -64,14 +67,30 @@ func (c *Client) WithTimeout(d time.Duration) *Client {
 	cfg.Timeout = config.Duration(d)
 	n := *c
 	n.cfg = cfg
-	n.hc = retrying(cfg, c.logger, false)
+	n.hc = retrying(cfg, c.logger, false, c.secretURL)
+	// Download reads cfg.Timeout as its ResponseHeaderTimeout, so dl has to
+	// follow the new budget as well; idle is its stall watchdog.
+	n.dl = retrying(cfg, c.logger, true, c.secretURL)
+	n.idle = d
+	return &n
+}
+
+// WithSecretURLs returns a copy of c that redacts the path of every URL it
+// reports, for endpoints whose address is the credential (incoming webhooks).
+func (c *Client) WithSecretURLs() *Client {
+	n := *c
+	n.secretURL = true
+	// The retry logger prints the request URL itself, so it has to be
+	// rebuilt: redacting only at the call sites would still leak on a retry.
+	n.hc = retrying(c.cfg, c.logger, false, true)
+	n.dl = retrying(c.cfg, c.logger, true, true)
 	return &n
 }
 
 // retrying builds a retrying client. http.timeout bounds a whole request,
 // or for downloads only the wait for the response headers (Download
 // bounds the time between reads).
-func retrying(cfg config.HTTP, logger *slog.Logger, download bool) *http.Client {
+func retrying(cfg config.HTTP, logger *slog.Logger, download, secretURL bool) *http.Client {
 	rc := retryablehttp.NewClient()
 	rc.RetryMax = cfg.Retries
 	rc.RetryWaitMin = cfg.RetryBackoff.D()
@@ -89,7 +108,7 @@ func retrying(cfg config.HTTP, logger *slog.Logger, download bool) *http.Client 
 	}
 	rc.Logger = nil
 	if logger != nil {
-		rc.Logger = retryLogger{logger}
+		rc.Logger = retryLogger{logger, secretURL}
 	}
 	// Return the last response instead of a generic error so callers can
 	// report the real status.
@@ -171,17 +190,21 @@ func Plain(timeout time.Duration) *http.Client {
 }
 
 // retryLogger only surfaces retries; per-request debug noise is dropped.
-// URLs in the arguments are redacted (query tokens, passwords).
-type retryLogger struct{ l *slog.Logger }
+// URLs in the arguments are redacted (query tokens, passwords), including
+// the path when the address itself is the credential.
+type retryLogger struct {
+	l      *slog.Logger
+	secret bool
+}
 
-func (r retryLogger) Error(msg string, kv ...any) { r.l.Warn(msg, redactArgs(kv)...) }
+func (r retryLogger) Error(msg string, kv ...any) { r.l.Warn(msg, redactArgs(kv, r.secret)...) }
 func (r retryLogger) Info(msg string, kv ...any)  {}
 func (r retryLogger) Debug(msg string, kv ...any) {
 	if strings.Contains(msg, "retrying") {
-		r.l.Info(msg, redactArgs(kv)...)
+		r.l.Info(msg, redactArgs(kv, r.secret)...)
 	}
 }
-func (r retryLogger) Warn(msg string, kv ...any) { r.l.Warn(msg, redactArgs(kv)...) }
+func (r retryLogger) Warn(msg string, kv ...any) { r.l.Warn(msg, redactArgs(kv, r.secret)...) }
 
 // HTTPClient exposes the underlying client for SDKs that accept one.
 func (c *Client) HTTPClient() *http.Client { return c.hc }
@@ -214,7 +237,7 @@ func (c *Client) Do(req *http.Request) ([]byte, http.Header, error) {
 	defer body.Close()
 	b, err := io.ReadAll(body)
 	if err != nil {
-		return nil, h, bodyError(req, "read", err)
+		return nil, h, c.bodyError(req, "read", err)
 	}
 	return b, h, nil
 }
@@ -248,7 +271,7 @@ func (c *Client) open(req *http.Request) (io.ReadCloser, http.Header, error) {
 	req.Header.Set("User-Agent", c.ua)
 	resp, err := c.hc.Do(req)
 	if err != nil {
-		return nil, nil, RedactError(err)
+		return nil, nil, c.redactErr(err)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		defer resp.Body.Close()
@@ -257,9 +280,9 @@ func (c *Client) open(req *http.Request) (io.ReadCloser, http.Header, error) {
 			b, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 			msg = errorText(b, resp.Header.Get("Content-Type"))
 		}
-		return nil, resp.Header, &StatusError{Method: req.Method, URL: redact(req), Status: resp.StatusCode, Message: msg}
+		return nil, resp.Header, &StatusError{Method: req.Method, URL: c.redact(req), Status: resp.StatusCode, Message: msg}
 	}
-	return &cappedBody{ReadCloser: resp.Body, left: c.maxBody, err: &sizeError{url: redact(req), max: c.maxBody}}, resp.Header, nil
+	return &cappedBody{ReadCloser: resp.Body, left: c.maxBody, err: &sizeError{url: c.redact(req), max: c.maxBody}}, resp.Header, nil
 }
 
 // sizeError is a response body beyond max_response_bytes.
@@ -312,21 +335,37 @@ func (c *Client) decodeJSON(req *http.Request, out any) (http.Header, error) {
 			err = errors.New("data after the JSON value")
 		}
 	}
-	return h, bodyError(req, "decode", err)
+	return h, c.bodyError(req, "decode", err)
 }
 
 // bodyError wraps an error reading the body of req; the size limit error
 // already names the URL.
-func bodyError(req *http.Request, op string, err error) error {
+func (c *Client) bodyError(req *http.Request, op string, err error) error {
 	var se *sizeError
 	if errors.As(err, &se) {
 		return se
 	}
-	return fmt.Errorf("%s %s: %w", op, redact(req), err)
+	return fmt.Errorf("%s %s: %w", op, c.redact(req), err)
 }
 
-// redact keeps API keys and passwords in the URL out of errors (RedactURL).
-func redact(req *http.Request) string { return RedactURL(req.URL.String()) }
+// redactErr redacts the URLs an error carries, including the path when this
+// client's URLs are themselves credentials. Transport errors (DNS, refused,
+// TLS) name the URL they dialled, so they need this as much as a status does.
+func (c *Client) redactErr(err error) error {
+	if c.secretURL {
+		return RedactSecretError(err)
+	}
+	return RedactError(err)
+}
+
+// redact keeps API keys and passwords in the URL out of errors (RedactURL),
+// and the whole path too for a client whose URLs are themselves credentials.
+func (c *Client) redact(req *http.Request) string {
+	if c.secretURL {
+		return RedactSecretURL(req.URL.String())
+	}
+	return RedactURL(req.URL.String())
+}
 
 // GetJSON fetches url and decodes the JSON body into out.
 func (c *Client) GetJSON(ctx context.Context, url string, headers map[string]string, out any) (http.Header, error) {
@@ -355,14 +394,14 @@ func (c *Client) Download(ctx context.Context, url string, w io.Writer, limit in
 	req.Header.Set("User-Agent", c.ua)
 	resp, err := c.dl.Do(req)
 	if err != nil {
-		return 0, RedactError(err)
+		return 0, c.redactErr(err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return 0, &StatusError{Method: req.Method, URL: redact(req), Status: resp.StatusCode}
+		return 0, &StatusError{Method: req.Method, URL: c.redact(req), Status: resp.StatusCode}
 	}
 	idle := cmp.Or(c.idle, time.Minute)
-	stalled := fmt.Errorf("%s: no data for %s", redact(req), idle)
+	stalled := fmt.Errorf("%s: no data for %s", c.redact(req), idle)
 	timer := time.AfterFunc(idle, func() { cancel(stalled) })
 	defer timer.Stop()
 	n, err := io.Copy(w, io.LimitReader(idleReader{resp.Body, timer, idle}, limit+1))
@@ -370,9 +409,9 @@ func (c *Client) Download(ctx context.Context, url string, w io.Writer, limit in
 	case errors.Is(context.Cause(ctx), stalled):
 		return n, stalled
 	case err != nil:
-		return n, fmt.Errorf("read %s: %w", redact(req), RedactError(err))
+		return n, fmt.Errorf("read %s: %w", c.redact(req), c.redactErr(err))
 	case n > limit:
-		return n, fmt.Errorf("%s: larger than %d bytes", redact(req), limit)
+		return n, fmt.Errorf("%s: larger than %d bytes", c.redact(req), limit)
 	}
 	return n, nil
 }
