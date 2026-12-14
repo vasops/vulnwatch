@@ -60,6 +60,33 @@ func TestEnrich(t *testing.T) {
 	}
 }
 
+func TestEnrichRejectsAnEmptyCatalog(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"vulnerabilities":[]}`))
+	}))
+	defer srv.Close()
+	client := httpx.New(config.HTTP{Timeout: config.Duration(5 * time.Second)}, "test", nil)
+	cache := &memCache{}
+	e := New(config.KEVSource{URL: srv.URL, CacheTTL: config.Duration(time.Hour)}, client, cache, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	fs := []finding.Finding{{ID: "CVE-2016-3081"}}
+	if err := e.Enrich(context.Background(), fs); err == nil {
+		t.Fatal("an empty catalog must fail the enrichment, not silently flag nothing")
+	}
+	if cache.body != nil {
+		t.Error("an empty catalog must not be cached")
+	}
+}
+
+func TestCacheKeyFollowsTheURL(t *testing.T) {
+	client := httpx.New(config.HTTP{Timeout: config.Duration(5 * time.Second)}, "test", nil)
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	a := New(config.KEVSource{URL: "https://a.example/kev.json"}, client, nil, log)
+	b := New(config.KEVSource{URL: "https://b.example/kev.json"}, client, nil, log)
+	if a.cacheKey() == b.cacheKey() {
+		t.Errorf("two URLs share the cache key %q", a.cacheKey())
+	}
+}
+
 func TestEnrichFallsBackToStaleCache(t *testing.T) {
 	fixture, err := os.ReadFile("testdata/kev.json")
 	if err != nil {
@@ -79,6 +106,7 @@ func TestEnrichFallsBackToStaleCache(t *testing.T) {
 		{"stale cache, download works", http.StatusOK, "", &memCache{body: []byte(`{"vulnerabilities":[]}`), at: now.Add(-30 * 24 * time.Hour)}, false, true, 1},
 		{"stale cache, download fails", http.StatusBadGateway, "", &memCache{body: fixture, at: now.Add(-30 * 24 * time.Hour)}, true, true, 1},
 		{"stale cache, download is garbage", http.StatusOK, "<html>", &memCache{body: fixture, at: now.Add(-30 * 24 * time.Hour)}, true, true, 1},
+		{"stale cache, download is empty", http.StatusOK, `{"vulnerabilities":[]}`, &memCache{body: fixture, at: now.Add(-30 * 24 * time.Hour)}, true, true, 1},
 		{"no cache, download fails", http.StatusBadGateway, "", &memCache{}, true, false, 1},
 	}
 	for _, tt := range tests {
