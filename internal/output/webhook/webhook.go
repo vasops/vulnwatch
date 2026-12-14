@@ -112,7 +112,7 @@ func (o *Output) Render(ctx context.Context, r report.Report) error {
 	if err := o.post(ctx, o.url, summary); err != nil {
 		errs = append(errs, fmt.Errorf("webhook summary: %w", err))
 	} else {
-		logx.Audit(ctx, o.log, "webhook posted", "kind", "summary", "url", httpx.RedactURL(o.url), "headers", headers, "total", summary.Total)
+		logx.Audit(ctx, o.log, "webhook posted", "kind", "summary", "url", httpx.RedactSecretURL(o.url), "headers", headers, "total", summary.Total)
 	}
 	alertURL := targetURL(o.url, o.alert)
 	for _, p := range p1Payloads(r) {
@@ -120,7 +120,7 @@ func (o *Output) Render(ctx context.Context, r report.Report) error {
 			errs = append(errs, fmt.Errorf("webhook P1 %s: %w", p.ID, err))
 			continue
 		}
-		logx.Audit(ctx, o.log, "webhook posted", "kind", "p1_alert", "url", httpx.RedactURL(alertURL), "headers", headers, "id", p.ID)
+		logx.Audit(ctx, o.log, "webhook posted", "kind", "p1_alert", "url", httpx.RedactSecretURL(alertURL), "headers", headers, "id", p.ID)
 	}
 	return errors.Join(errs...)
 }

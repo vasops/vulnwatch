@@ -258,3 +258,51 @@ func TestNewStillValidatesURLOnDryRun(t *testing.T) {
 		t.Fatalf("want the missing-URL error even on a dry run, got %v", err)
 	}
 }
+
+// The webhook address authenticates by its path alone (Slack
+// /services/T.../B.../<secret>, Discord /api/webhooks/<id>/<token>), so
+// neither the audit log of a successful post nor the error of a failed one
+// may carry it.
+func TestSecretInTheURLPathNeverReachesLogsOrErrors(t *testing.T) {
+	const secret = "B0000000000/sUpErSeCrEtToKeN"
+	var fail bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if fail {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	var logged strings.Builder
+	log := slog.New(slog.NewTextHandler(&logged, nil))
+	client := httpx.New(config.HTTP{Retries: 1, RetryBackoff: config.Duration(time.Millisecond), Timeout: config.Duration(5 * time.Second)}, "test", log).WithSecretURLs()
+	o, err := New(config.WebhookOutput{URLEnv: "WEBHOOK_URL"},
+		Settings{URL: srv.URL + "/services/T000/" + secret}, client, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := o.Render(context.Background(), reporttest.Sample()); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(logged.String(), secret) {
+		t.Errorf("a successful post logged the secret path:\n%s", logged.String())
+	}
+
+	fail = true
+	err = o.Render(context.Background(), reporttest.Sample())
+	if err == nil {
+		t.Fatal("want an error from the failing endpoint")
+	}
+	if strings.Contains(err.Error(), secret) {
+		t.Errorf("the error carries the secret path: %v", err)
+	}
+	if strings.Contains(logged.String(), secret) {
+		t.Errorf("a failed post logged the secret path:\n%s", logged.String())
+	}
+	if !strings.Contains(logged.String(), srv.Listener.Addr().String()) {
+		t.Error("the host must stay, so an operator can still see where the post went")
+	}
+}

@@ -202,6 +202,24 @@ func (a *app) buildOutputs(cfg *config.Config, of outputFlags, dryRun bool) ([]o
 	if slices.Contains(names, "stdout") && slices.Contains(names, "json") && (of.jsonPath == "-" || of.jsonPath == "") {
 		return nil, fmt.Errorf("--output stdout,json both write to stdout; set --json-path to a file")
 	}
+	// Two clients at most, both from cfg.HTTP: one for sinks whose URL is
+	// safe to report, one for sinks whose URL is the credential. Each is
+	// built on first use, so a pagerduty-only run never builds the second.
+	// They do not share a connection pool: WithSecretURLs rebuilds the
+	// retrying clients to redact in the retry logger too.
+	var client, secretClient *httpx.Client
+	httpSink := func(secret bool) *httpx.Client {
+		if client == nil {
+			client = httpx.New(cfg.HTTP, version.Version, a.log)
+		}
+		if !secret {
+			return client
+		}
+		if secretClient == nil {
+			secretClient = client.WithSecretURLs()
+		}
+		return secretClient
+	}
 	var outs []output.Output
 	for _, n := range names {
 		switch n {
@@ -241,7 +259,7 @@ func (a *app) buildOutputs(cfg *config.Config, of outputFlags, dryRun bool) ([]o
 				AlertURL: a.getenv(wc.AlertURLEnv),
 				Headers:  headers,
 				DryRun:   dryRun,
-			}, httpx.New(cfg.HTTP, version.Version, a.log), a.log)
+			}, httpSink(true), a.log)
 			if err != nil {
 				return nil, err
 			}
@@ -251,7 +269,7 @@ func (a *app) buildOutputs(cfg *config.Config, of outputFlags, dryRun bool) ([]o
 			o, err := pagerdutyout.New(pc, pagerdutyout.Settings{
 				RoutingKey: a.getenv(pc.RoutingKeyEnv),
 				DryRun:     dryRun,
-			}, httpx.New(cfg.HTTP, version.Version, a.log), a.log)
+			}, httpSink(false), a.log)
 			if err != nil {
 				return nil, err
 			}
@@ -262,7 +280,7 @@ func (a *app) buildOutputs(cfg *config.Config, of outputFlags, dryRun bool) ([]o
 				URL:      a.getenv(tc.URLEnv),
 				AlertURL: a.getenv(tc.AlertURLEnv),
 				DryRun:   dryRun,
-			}, httpx.New(cfg.HTTP, version.Version, a.log), a.log)
+			}, httpSink(true), a.log)
 			if err != nil {
 				return nil, err
 			}

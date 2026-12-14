@@ -60,7 +60,7 @@ func (o *Output) Render(ctx context.Context, r report.Report) error {
 	if err := o.post(ctx, o.url, summary); err != nil {
 		errs = append(errs, fmt.Errorf("teams summary: %w", err))
 	} else {
-		logx.Audit(ctx, o.log, "teams card posted", "kind", "summary", "url", httpx.RedactURL(o.url), "total", r.Total())
+		logx.Audit(ctx, o.log, "teams card posted", "kind", "summary", "url", httpx.RedactSecretURL(o.url), "total", r.Total())
 	}
 	alertURL := targetURL(o.url, o.alert)
 	for _, it := range p1Items(r) {
@@ -68,7 +68,7 @@ func (o *Output) Render(ctx context.Context, r report.Report) error {
 			errs = append(errs, fmt.Errorf("teams P1 %s: %w", it.ID, err))
 			continue
 		}
-		attrs := []any{"kind", "p1_alert", "url", httpx.RedactURL(alertURL), "id", it.ID}
+		attrs := []any{"kind", "p1_alert", "url", httpx.RedactSecretURL(alertURL), "id", it.ID}
 		if it.ScopeNames != "" {
 			attrs = append(attrs, "scopes", it.ScopeNames)
 		}
