@@ -369,7 +369,7 @@ func TestP1ItemsFullHistoryFindingsOneCardPerFinding(t *testing.T) {
 		t.Errorf("first = %+v", items[0])
 	}
 	if items[0].Action != "Upgrade to a fixed version: 6.12.113-1." {
-		t.Errorf("action = %q, want historyAction", items[0].Action)
+		t.Errorf("action = %q, want report.Action", items[0].Action)
 	}
 	if items[1].ID != "CVE-2026-0004" || items[1].Scopes != 2 || items[1].ScopeNames != "acme: prod; globex: prod" {
 		t.Errorf("second = %+v", items[1])

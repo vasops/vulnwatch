@@ -174,6 +174,26 @@ func (f *Finding) Confirmed() bool { return f.InImage() && !f.ImageOnly() }
 
 var cveRe = regexp.MustCompile(`(?i)\bCVE-\d{4}-\d{4,}\b`)
 
+// cveIDRe matches a whole CVE ID in its canonical, upper-case spelling, not
+// one mentioned inside text. Case-sensitive on purpose: IsCVEID guards
+// places that then use the string as a finding ID, which keys the state and
+// every alias lookup, so a lower-case spelling must be normalised (see
+// NormalizeCVEID) rather than waved through.
+var cveIDRe = regexp.MustCompile(`^CVE-\d{4}-\d{4,}$`)
+
+// NormalizeCVEID upper-cases and trims id, and reports whether what is left
+// is a well-formed CVE ID. Sources name the same identifier in many
+// spellings, and a malformed one must not become a finding ID: it keys the
+// state, the dedup and every alias lookup.
+func NormalizeCVEID(id string) (string, bool) {
+	id = strings.ToUpper(strings.TrimSpace(id))
+	return id, cveIDRe.MatchString(id)
+}
+
+// IsCVEID reports whether id already is a well-formed, canonical CVE ID.
+// Use NormalizeCVEID for input whose spelling is not yet canonical.
+func IsCVEID(id string) bool { return cveIDRe.MatchString(id) }
+
 // ExtractCVEs returns the unique CVE IDs mentioned in text, upper-cased, in order.
 func ExtractCVEs(text string) []string {
 	var out []string

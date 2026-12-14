@@ -217,7 +217,7 @@ func p1Payloads(r report.Report) []P1Payload {
 			SSVC:          it.SSVC,
 			EPSS:          it.EPSS,
 			Fixed:         it.Fixed,
-			Action:        historyAction(it),
+			Action:        report.Action(it),
 			Links:         openItemLinks(it),
 		})
 	}
@@ -242,19 +242,6 @@ func openItemLinks(it report.OpenItem) []string {
 		links = append(links, it.Link)
 	}
 	return links
-}
-
-// historyAction is the action text for a P1 found by a full-history check:
-// Claude's action if it was triaged, else a generic one from the fixed
-// versions (mirrors slack.historyAction).
-func historyAction(it report.OpenItem) string {
-	switch {
-	case it.Action != "":
-		return it.Action
-	case len(it.Fixed) > 0:
-		return "Upgrade to a fixed version: " + strings.Join(it.Fixed, ", ") + "."
-	}
-	return "No fix released yet: check the advisory for mitigations."
 }
 
 // targetURL is where a P1 alert goes: alert if set, else the main URL.

@@ -207,7 +207,8 @@ func TestCoarseRangeSplitPerBranch(t *testing.T) {
 }
 
 func TestCVEFromText(t *testing.T) {
-	cve := "CVE-2026-1"
+	cve := "CVE-2026-1000" // a CVE ID has at least four sequence digits
+	malformed := "CVE-20XX-X"
 	tests := []struct {
 		name                 string
 		cveID                *string
@@ -215,12 +216,13 @@ func TestCVEFromText(t *testing.T) {
 		summary, description string
 		want                 string
 	}{
-		{"cve_id", &cve, nil, "", "", "CVE-2026-1 GHSA-test"},
-		{"identifiers", nil, []string{"GHSA-test", "CVE-2026-2"}, "", "", "CVE-2026-2 GHSA-test"},
+		{"cve_id", &cve, nil, "", "", "CVE-2026-1000 GHSA-test"},
+		{"identifiers", nil, []string{"GHSA-test", "CVE-2026-2000"}, "", "", "CVE-2026-2000 GHSA-test"},
 		{"one CVE in the text", nil, nil, "Fix for cve-2026-12345", "CVE-2026-12345 allows X.", "CVE-2026-12345 GHSA-test"},
 		{"several CVEs in the text", nil, nil, "", "Like CVE-2026-11111 and CVE-2026-22222.", "GHSA-test"},
-		{"text ignored when cve_id is set", &cve, nil, "", "Similar to CVE-2025-99999.", "CVE-2026-1 GHSA-test"},
+		{"text ignored when cve_id is set", &cve, nil, "", "Similar to CVE-2025-99999.", "CVE-2026-1000 GHSA-test"},
 		{"no CVE", nil, nil, "Bug", "Nothing.", "GHSA-test"},
+		{"a malformed cve_id does not count as a CVE", &malformed, nil, "", "Similar to CVE-2025-99999.", "CVE-2025-99999 CVE-20XX-X GHSA-test"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

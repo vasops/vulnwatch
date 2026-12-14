@@ -258,3 +258,37 @@ func TestExtractCVEs(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// IsCVEID guards places that use the string as a finding ID, which keys the
+// state and every alias lookup, so it accepts only the canonical spelling.
+// NormalizeCVEID is the lenient door: it canonicalises first.
+func TestCVEIDChecks(t *testing.T) {
+	tests := []struct {
+		in     string
+		is     bool   // IsCVEID
+		norm   string // NormalizeCVEID result
+		normOK bool
+	}{
+		{"CVE-2026-1234", true, "CVE-2026-1234", true},
+		{"CVE-2026-123456", true, "CVE-2026-123456", true},
+		{"cve-2026-1234", false, "CVE-2026-1234", true},
+		{" CVE-2026-1234 ", false, "CVE-2026-1234", true},
+		{"CVE-2026-123", false, "CVE-2026-123", false}, // a sequence is at least four digits
+		{"CVE-2026", false, "CVE-2026", false},
+		{"CVE-20XX-XXXX", false, "CVE-20XX-XXXX", false},
+		{"GHSA-xxxx-yyyy-zzzz", false, "GHSA-XXXX-YYYY-ZZZZ", false},
+		{"see CVE-2026-1234", false, "SEE CVE-2026-1234", false}, // not a whole ID
+		{"", false, "", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.in, func(t *testing.T) {
+			if got := IsCVEID(tt.in); got != tt.is {
+				t.Errorf("IsCVEID(%q) = %v, want %v", tt.in, got, tt.is)
+			}
+			norm, ok := NormalizeCVEID(tt.in)
+			if norm != tt.norm || ok != tt.normOK {
+				t.Errorf("NormalizeCVEID(%q) = %q, %v; want %q, %v", tt.in, norm, ok, tt.norm, tt.normOK)
+			}
+		})
+	}
+}

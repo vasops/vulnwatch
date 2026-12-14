@@ -13,7 +13,7 @@ func (o *Output) weekly(b *strings.Builder, w *report.Weekly) {
 	p := func(format string, a ...any) { fmt.Fprintf(b, format, a...) }
 	fresh := report.OpenFindings(w.New, func(it report.OpenItem) string { return it.Action })
 	closed := report.ClosedFindings(w.Closed)
-	longest := report.OpenFindings(w.Oldest, actionOf)
+	longest := report.OpenFindings(w.Oldest, report.Action)
 	nf, nc := report.Count(fresh), report.Count(closed)
 	open := 0
 	var counts []string
@@ -93,16 +93,4 @@ func inEnvironments(c report.Counts) string {
 		return fmt.Sprintf(" in %d environments", c.Scopes)
 	}
 	return ""
-}
-
-// actionOf is the action shown for a finding open the longest, as in
-// Slack: Claude's, else one from the fixes.
-func actionOf(it report.OpenItem) string {
-	switch {
-	case it.Action != "":
-		return it.Action
-	case len(it.Fixed) > 0:
-		return "Upgrade to a fixed version: " + strings.Join(it.Fixed, ", ") + "."
-	}
-	return "No fix released yet: check the advisory for mitigations."
 }

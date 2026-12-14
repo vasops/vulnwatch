@@ -73,7 +73,7 @@ func toFinding(product string, it *gofeed.Item, since time.Time) (finding.Findin
 		ID:          id,
 		Product:     product,
 		Title:       it.Title,
-		Description: sources.Truncate(text, 4000),
+		Description: sources.Truncate(text, sources.MaxDescription),
 		Published:   published,
 		Modified:    changed,
 		References:  []string{it.Link},

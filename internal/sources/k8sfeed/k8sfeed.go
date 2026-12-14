@@ -7,7 +7,6 @@ package k8sfeed
 import (
 	"context"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -70,14 +69,14 @@ func (s *Source) Fetch(ctx context.Context, sel sources.Selector, since time.Tim
 		if it.DateModified.After(changed) {
 			changed = it.DateModified
 		}
-		if changed.Before(since) || !strings.HasPrefix(it.ID, "CVE-") {
+		if changed.Before(since) || !finding.IsCVEID(it.ID) {
 			continue
 		}
 		f := finding.Finding{
 			ID:          it.ID,
 			Product:     sel.Product,
 			Title:       it.Summary,
-			Description: sources.Truncate(it.ContentText, 4000),
+			Description: sources.Truncate(it.ContentText, sources.MaxDescription),
 			Published:   it.DatePublished,
 			Modified:    changed,
 			References:  []string{it.URL, it.ExternalURL},

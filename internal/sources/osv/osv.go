@@ -114,14 +114,14 @@ func toFinding(product string, p config.OSVPackage, v vuln) finding.Finding {
 		Related:     slices.Clone(v.Related),
 		Product:     product,
 		Title:       v.Summary,
-		Description: sources.Truncate(v.Details, 4000),
+		Description: sources.Truncate(v.Details, sources.MaxDescription),
 		Published:   v.Published,
 		Modified:    v.Modified,
 		Sources:     []string{Name},
 		Severity:    finding.NormalizeSeverity(v.DatabaseSpecific.Severity),
 	}
 	if f.Title == "" {
-		f.Title = sources.Truncate(sources.Headline(v.Details), 160)
+		f.Title = sources.Truncate(sources.Headline(v.Details), sources.MaxTitle)
 	}
 	for _, sev := range v.Severity {
 		switch sev.Type {

@@ -111,6 +111,15 @@ func StripHTML(s string) string {
 	return strings.Join(strings.Fields(s), " ")
 }
 
+// How much advisory text a finding keeps, in runes. Every source cuts to
+// the same length: the description and title travel to every output, and a
+// per-source limit would make the same advisory look different depending on
+// which source reported it first.
+const (
+	MaxDescription = 4000
+	MaxTitle       = 160
+)
+
 // Truncate shortens s to at most n runes at a word boundary, ellipsis
 // included (textx.Truncate).
 func Truncate(s string, n int) string { return textx.Truncate(s, n) }

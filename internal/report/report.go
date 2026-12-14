@@ -349,8 +349,8 @@ func Build(m Meta, entries []Entry) Report {
 	slices.SortStableFunc(r.Open, func(a, b OpenItem) int {
 		return cmp.Or(
 			cmp.Compare(a.Priority, b.Priority),
-			boolCmp(b.KEV, a.KEV),
-			boolCmp(b.PublicExploit, a.PublicExploit),
+			BoolFirst(a.KEV, b.KEV),
+			BoolFirst(a.PublicExploit, b.PublicExploit),
 			cmp.Compare(b.CVSS, a.CVSS),
 			cmp.Compare(a.Tenant, b.Tenant),
 			cmp.Compare(a.Environment, b.Environment),
@@ -390,8 +390,8 @@ func Build(m Meta, entries []Entry) Report {
 			cmp.Compare(a.Tenant, b.Tenant),
 			cmp.Compare(a.Environment, b.Environment),
 			cmp.Compare(a.Product, b.Product),
-			boolCmp(b.KEV, a.KEV),
-			boolCmp(b.PublicExploit, a.PublicExploit),
+			BoolFirst(a.KEV, b.KEV),
+			BoolFirst(a.PublicExploit, b.PublicExploit),
 			cmp.Compare(b.CVSS, a.CVSS),
 			cmp.Compare(a.ID, b.ID),
 		)
@@ -485,6 +485,19 @@ func Names(bs []BaselineSummary) string {
 		names[i] = Named(b.Scope, b.Product)
 	}
 	return strings.Join(names, ", ")
+}
+
+// Action is what to tell an operator about an open finding: Claude's action
+// when it was triaged, else a generic one from the fixed versions. Every
+// channel says the same thing, so the wording lives here and not in a sink.
+func Action(it OpenItem) string {
+	switch {
+	case it.Action != "":
+		return it.Action
+	case len(it.Fixed) > 0:
+		return "Upgrade to a fixed version: " + strings.Join(it.Fixed, ", ") + "."
+	}
+	return "No fix released yet: check the advisory for mitigations."
 }
 
 // Named is how outputs name a product: "acme/prod keycloak" when stack.yaml
@@ -681,12 +694,14 @@ func toItem(e Entry, links AdvisoryLinks) Item {
 	}
 }
 
-func boolCmp(a, b bool) int {
+// BoolFirst orders a true value before a false one, for cmp.Or chains that
+// sort the alarming findings to the top.
+func BoolFirst(a, b bool) int {
 	switch {
 	case a == b:
 		return 0
 	case a:
-		return 1
+		return -1
 	}
-	return -1
+	return 1
 }

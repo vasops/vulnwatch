@@ -161,7 +161,7 @@ func toFinding(product string, a advisory) finding.Finding {
 		ID:          a.GHSAID,
 		Product:     product,
 		Title:       a.Summary,
-		Description: sources.Truncate(a.Description, 4000),
+		Description: sources.Truncate(a.Description, sources.MaxDescription),
 		Sources:     []string{Name},
 		References:  []string{a.HTMLURL},
 	}
@@ -173,7 +173,7 @@ func toFinding(product string, a advisory) finding.Finding {
 	}
 	// Some advisories leave cve_id empty and name the CVE only in the text.
 	// One CVE named is the advisory's own; several may be related ones.
-	if !slices.ContainsFunc(f.Aliases, isCVE) {
+	if !slices.ContainsFunc(f.Aliases, hasCVEID) {
 		if cves := finding.ExtractCVEs(a.Summary + "\n" + a.Description); len(cves) == 1 {
 			f.Aliases = append(f.Aliases, cves[0])
 		}
@@ -206,13 +206,13 @@ func toFinding(product string, a advisory) finding.Finding {
 		patched := sources.SplitVersions(v.PatchedVersions)
 		name := packageName(v.Package.Ecosystem, v.Package.Name)
 		add := func(r finding.Range) {
-			if !containsRange(f.Affected, r) {
+			if !slices.Contains(f.Affected, r) {
 				f.Affected = append(f.Affected, r)
 			}
 			if !slices.Contains(names, name) {
 				names = append(names, name)
 			}
-			if !containsRange(byPkg[name], r) {
+			if !slices.Contains(byPkg[name], r) {
 				byPkg[name] = append(byPkg[name], r)
 			}
 		}
@@ -359,18 +359,14 @@ func packageName(ecosystem, name string) string {
 	return name
 }
 
-// sameRanges reports whether a and b hold the same ranges, in any order.
-func sameRanges(a, b []finding.Range) bool {
-	return len(a) == len(b) && !slices.ContainsFunc(a, func(r finding.Range) bool { return !containsRange(b, r) })
+// hasCVEID reports whether an alias names a CVE, whatever its spelling:
+// the aliases come from the API as published, not canonicalised.
+func hasCVEID(id string) bool {
+	_, ok := finding.NormalizeCVEID(id)
+	return ok
 }
 
-func isCVE(id string) bool { return strings.HasPrefix(strings.ToUpper(strings.TrimSpace(id)), "CVE-") }
-
-func containsRange(rs []finding.Range, r finding.Range) bool {
-	for _, x := range rs {
-		if x == r {
-			return true
-		}
-	}
-	return false
+// sameRanges reports whether a and b hold the same ranges, in any order.
+func sameRanges(a, b []finding.Range) bool {
+	return len(a) == len(b) && !slices.ContainsFunc(a, func(r finding.Range) bool { return !slices.Contains(b, r) })
 }

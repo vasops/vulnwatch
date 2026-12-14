@@ -160,18 +160,6 @@ func openItemLink(it report.OpenItem) string {
 	return advisoryLink(it.Advisories, []string{it.Link})
 }
 
-// historyAction is the action of a full-history P1: Claude's if triaged,
-// else a generic one from the fixed versions.
-func historyAction(it report.OpenItem) string {
-	switch {
-	case it.Action != "":
-		return it.Action
-	case len(it.Fixed) > 0:
-		return "Upgrade to a fixed version: " + strings.Join(it.Fixed, ", ") + "."
-	}
-	return "No fix released yet: check the advisory for mitigations."
-}
-
 // maxAffectedLines caps the affected facts; the rest become one fact.
 const maxAffectedLines = 20
 
@@ -200,7 +188,7 @@ func p1Items(r report.Report) []p1Item {
 			open = append(open, it)
 		}
 	}
-	for _, f := range report.OpenFindings(open, historyAction) {
+	for _, f := range report.OpenFindings(open, report.Action) {
 		it := f.Representative
 		out = append(out, p1Item{
 			ID: f.ID, Product: productName(f.Scopes, it.Scope, it.Product), Constraint: it.Constraint,

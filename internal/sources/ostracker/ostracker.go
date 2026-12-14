@@ -113,7 +113,6 @@ type record struct {
 }
 
 var (
-	cveRe      = regexp.MustCompile(`^CVE-\d{4}-\d{4,}$`)
 	severityRe = regexp.MustCompile(`(?i)\b(critical|important|moderate|low)\b`)
 	epochRe    = regexp.MustCompile(`^\d+:`)
 )
@@ -213,12 +212,12 @@ func toFindings(product string, d distro, eco, pkg string, r record) []finding.F
 	}
 	var cves []string
 	for _, c := range append(append([]string{strings.TrimPrefix(strings.TrimPrefix(r.ID, "DEBIAN-"), "UBUNTU-")}, r.Upstream...), r.Aliases...) {
-		if cveRe.MatchString(c) && !slices.Contains(cves, c) {
+		if finding.IsCVEID(c) && !slices.Contains(cves, c) {
 			cves = append(cves, c)
 		}
 	}
 	title, desc := describe(r)
-	advisory := !cveRe.MatchString(strings.TrimPrefix(strings.TrimPrefix(r.ID, "DEBIAN-"), "UBUNTU-"))
+	advisory := !finding.IsCVEID(strings.TrimPrefix(strings.TrimPrefix(r.ID, "DEBIAN-"), "UBUNTU-"))
 	var refs []string
 	if advisory {
 		title = r.ID + ": " + title

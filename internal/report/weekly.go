@@ -121,7 +121,7 @@ func (r Report) weekly(from, until time.Time, closed []ClosedItem) *Weekly {
 func openOrder(a, b OpenItem) int {
 	return cmp.Or(
 		cmp.Compare(a.Priority, b.Priority),
-		boolCmp(b.KEV, a.KEV),
+		BoolFirst(a.KEV, b.KEV),
 		cmp.Compare(b.CVSS, a.CVSS),
 		cmp.Compare(a.Tenant, b.Tenant),
 		cmp.Compare(a.Environment, b.Environment),
