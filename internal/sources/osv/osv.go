@@ -20,6 +20,10 @@ import (
 
 const Name = "osv"
 
+// maxPages bounds the page_token walk: a server that echoes the same token
+// would otherwise loop until the run deadline.
+const maxPages = 100
+
 type Source struct {
 	cfg    config.OSVSource
 	client *httpx.Client
@@ -80,7 +84,10 @@ func (s *Source) Fetch(ctx context.Context, sel sources.Selector, since time.Tim
 	endpoint := strings.TrimRight(s.cfg.BaseURL, "/") + "/query"
 	for _, p := range sel.Entry.OSV {
 		q := query{Package: pkgRef{Ecosystem: p.Ecosystem, Name: p.Package}}
-		for {
+		for page := 1; ; page++ {
+			if page > maxPages {
+				return out, fmt.Errorf("%s/%s: more than %d pages", p.Ecosystem, p.Package, maxPages)
+			}
 			var resp queryResponse
 			if err := s.client.PostJSON(ctx, endpoint, q, &resp); err != nil {
 				return out, fmt.Errorf("%s/%s: %w", p.Ecosystem, p.Package, err)

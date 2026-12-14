@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -111,5 +112,30 @@ func TestEveryVersionOfAMajorModuleIsNoData(t *testing.T) {
 	}
 	if len(f.Fixed) != 0 {
 		t.Errorf("the synthetic 4.0.0 cap is no fix: %v", f.Fixed)
+	}
+}
+
+// A server that keeps echoing a page token must not hold the run until the
+// deadline: the walk is capped and the cap is an error, so the source is
+// reported as failed and keeps its window instead of looking complete.
+func TestFetchStopsAtMaxPages(t *testing.T) {
+	var calls int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.Write([]byte(`{"next_page_token":"same"}`))
+	}))
+	defer srv.Close()
+	client := httpx.New(config.HTTP{Timeout: config.Duration(5 * time.Second)}, "test", nil)
+	src := New(config.OSVSource{BaseURL: srv.URL + "/v1"}, client)
+	sel := sources.Selector{Product: "p", Entry: config.CatalogEntry{OSV: []config.OSVPackage{{Ecosystem: "Go", Package: "x"}}}}
+	_, err := src.Fetch(context.Background(), sel, time.Time{})
+	if err == nil {
+		t.Fatal("want an error when the page token never advances")
+	}
+	if !strings.Contains(err.Error(), "more than") {
+		t.Errorf("the error must say the page cap was hit: %v", err)
+	}
+	if calls != maxPages {
+		t.Errorf("calls = %d, want %d", calls, maxPages)
 	}
 }
