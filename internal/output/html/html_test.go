@@ -24,7 +24,9 @@ func TestGolden(t *testing.T) {
 			}
 			path := filepath.Join("testdata", name)
 			if *update {
-				os.WriteFile(path, got, 0o644)
+				if err := os.WriteFile(path, got, 0o644); err != nil {
+					t.Fatal(err)
+				}
 			}
 			want, err := os.ReadFile(path)
 			if err != nil {
@@ -53,8 +55,31 @@ func TestSelfContainedAndEscaped(t *testing.T) {
 	if strings.Contains(s, "<redirect_uri>") || !strings.Contains(s, "&lt;redirect_uri&gt;") || !strings.Contains(s, "prefers-color-scheme") {
 		t.Error("escaping or dark mode missing")
 	}
-	path := filepath.Join(t.TempDir(), "r.html")
+	dir := t.TempDir()
+	path := filepath.Join(dir, "r.html")
 	if err := New(path).Render(context.Background(), reporttest.Sample()); err != nil {
 		t.Fatal(err)
+	}
+	written, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(written) != s {
+		t.Errorf("the written file is %d bytes, the rendered report %d", len(written), len(s))
+	}
+	// The report names internal hosts and carries triage summaries.
+	fi, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if perm := fi.Mode().Perm(); perm != 0o600 {
+		t.Errorf("mode %o, want 600", perm)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 {
+		t.Errorf("a temp file survived the atomic write: %v", entries)
 	}
 }

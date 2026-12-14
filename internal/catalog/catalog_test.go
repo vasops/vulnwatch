@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/vasops/vulnwatch/internal/config"
+	"github.com/vasops/vulnwatch/internal/imageref"
 )
 
 func testConfig(t *testing.T, override string) *config.Config {
@@ -135,5 +136,53 @@ func TestKernelProduct(t *testing.T) {
 		if got := KernelProduct(&config.StackOS{Name: in[0], Release: in[1]}); got != want {
 			t.Errorf("%v = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// Two catalog products can both claim one image: a mirror or proxy cache
+// prefixes the path, so a shorter pattern matches as a suffix. The winner
+// decides which version constraint, exposure and criticality the advisories
+// are judged against, so the tie-break is pinned here rather than left to
+// catalog order.
+func TestImageMatcherPrefersTheLongerPath(t *testing.T) {
+	cfg := &config.Config{Catalog: map[string]config.CatalogEntry{
+		"etcd":     {Images: []string{"hardened-etcd/etcd"}},
+		"rancher":  {Images: []string{"rancher/hardened-etcd/etcd"}},
+		"postgres": {Images: []string{"library/postgres"}},
+	}}
+	m := NewImageMatcher(cfg)
+	tests := []struct {
+		name  string
+		image string
+		want  string
+	}{
+		{"both match, the longer path wins", "mirror.example.com/dockerhub/rancher/hardened-etcd/etcd:v3.5", "rancher"},
+		{"only the shorter pattern matches", "quay.io/other/hardened-etcd/etcd:v3.5", "etcd"},
+		{"an exact path", "docker.io/library/postgres:16", "postgres"},
+		{"a proxy cache prefixing the path", "mirror.example.com/dockerhub/library/postgres:16", "postgres"},
+		{"nothing claims it", "docker.io/library/redis:7", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := m.Product(imageref.Parse(tt.image)); got != tt.want {
+				t.Errorf("%s: got %q want %q", tt.image, got, tt.want)
+			}
+		})
+	}
+}
+
+// A one-segment catalog pattern is a Docker Hub official image: imageref
+// normalises "postgres" to "library/postgres", so it does not match the
+// same name under another namespace. A catalog entry meaning "this image
+// wherever it is published" has to spell the namespace out.
+func TestImageMatcherNormalisesABarePatternToLibrary(t *testing.T) {
+	m := NewImageMatcher(&config.Config{Catalog: map[string]config.CatalogEntry{
+		"pg": {Images: []string{"postgres"}},
+	}})
+	if got := m.Product(imageref.Parse("docker.io/library/postgres:16")); got != "pg" {
+		t.Errorf("official image: got %q want pg", got)
+	}
+	if got := m.Product(imageref.Parse("quay.io/bitnami/postgres:16")); got != "" {
+		t.Errorf("another namespace must not match a bare pattern: got %q", got)
 	}
 }

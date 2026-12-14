@@ -325,7 +325,12 @@ func TestMaxInFlight(t *testing.T) {
 // A busy NVD must not use up run.deadline: after the budget, its requests
 // fail at once (the source keeps its window for the next run).
 func TestBudget(t *testing.T) {
+	var mu sync.Mutex
+	var calls int
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		calls++
+		mu.Unlock()
 		time.Sleep(200 * time.Millisecond)
 		w.Write([]byte(`{"resultsPerPage":0,"startIndex":0,"totalResults":0,"vulnerabilities":[]}`))
 	}))
@@ -334,11 +339,21 @@ func TestBudget(t *testing.T) {
 	src := New(config.NVDSource{BaseURL: srv.URL, MaxWindow: config.Duration(120 * 24 * time.Hour), ResultsPerPage: 2000, Budget: config.Duration(100 * time.Millisecond)},
 		client, func(string) string { return "" })
 	sel := sources.Selector{Product: "p", Entry: config.CatalogEntry{NVD: []string{"cpe:2.3:a:v:p"}}}
-	for i := range 2 { // cut while open, then refused at once
-		start := time.Now()
-		_, err := src.Fetch(context.Background(), sel, time.Time{})
-		if err == nil || !strings.Contains(err.Error(), "budget of 100ms used up") || time.Since(start) > 150*time.Millisecond {
-			t.Fatalf("request %d: %v after %v", i, err, time.Since(start))
-		}
+	// Cut while open, then refused at once. "At once" is asserted as "makes
+	// no further request", not as elapsed time: a wall-clock bound measures
+	// the runner's load as much as the budget.
+	if _, err := src.Fetch(context.Background(), sel, time.Time{}); err == nil || !strings.Contains(err.Error(), "budget of 100ms used up") {
+		t.Fatalf("first request: %v", err)
+	}
+	mu.Lock()
+	after := calls
+	mu.Unlock()
+	if _, err := src.Fetch(context.Background(), sel, time.Time{}); err == nil || !strings.Contains(err.Error(), "budget of 100ms used up") {
+		t.Fatalf("second request: %v", err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if calls != after {
+		t.Errorf("a request reached NVD after the budget was used up: %d calls, was %d", calls, after)
 	}
 }

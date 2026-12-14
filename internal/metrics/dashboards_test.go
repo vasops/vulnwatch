@@ -59,7 +59,7 @@ func byLabels(clause string) []string {
 	return out
 }
 
-// Scenario: dashboardy znají nový label. Both dashboards are valid JSON and
+// Both dashboards are valid JSON and
 // every query over first_reported that lists kev in by (...) lists
 // public_exploit there too.
 func TestDashboardsKnowPublicExploitLabel(t *testing.T) {

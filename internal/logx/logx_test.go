@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"log/slog"
 	"strings"
 	"testing"
 )
@@ -34,5 +35,50 @@ func TestAuditLevel(t *testing.T) {
 	}
 	if _, err := New(&buf, "xml", lvl); err == nil {
 		t.Fatal("unknown format must fail")
+	}
+}
+
+// Every documented level name parses, including the aliases and the empty
+// string that --log-level leaves when it is not set: a silent default to
+// info on a typo would hide every message the operator asked for.
+func TestParseLevel(t *testing.T) {
+	tests := []struct {
+		in   string
+		want slog.Level
+		err  bool
+	}{
+		{"debug", slog.LevelDebug, false},
+		{"DEBUG", slog.LevelDebug, false},
+		{" info ", slog.LevelInfo, false},
+		{"", slog.LevelInfo, false},
+		{"audit", LevelAudit, false},
+		{"warn", slog.LevelWarn, false},
+		{"warning", slog.LevelWarn, false},
+		{"error", slog.LevelError, false},
+		{"verbose", 0, true},
+		{"trace", 0, true},
+		{"info,debug", 0, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.in, func(t *testing.T) {
+			got, err := ParseLevel(tt.in)
+			if tt.err {
+				if err == nil {
+					t.Fatalf("want an error, got %v", got)
+				}
+				for _, l := range Levels {
+					if !strings.Contains(err.Error(), l) {
+						t.Errorf("the error must list %q: %v", l, err)
+					}
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != tt.want {
+				t.Errorf("got %v want %v", got, tt.want)
+			}
+		})
 	}
 }

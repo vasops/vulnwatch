@@ -91,7 +91,7 @@ func twoNonP1FindingsReport() report.Report {
 	}, entries)
 }
 
-// Scenario: Souhrn se pošle jako jedna Adaptive Card na hlavní URL.
+// The summary is posted as one Adaptive Card, to the main URL.
 func TestRenderPostsSummaryAsOneAdaptiveCardToMainURL(t *testing.T) {
 	srv, posted := capture(t)
 	defer srv.Close()
@@ -119,7 +119,7 @@ func TestRenderPostsSummaryAsOneAdaptiveCardToMainURL(t *testing.T) {
 	}
 }
 
-// Scenario: P1 nález jde na alert URL s Action.OpenUrl na odkaz na advisory.
+// A P1 finding goes to the alert URL, with an Action.OpenUrl to the advisory.
 func TestRenderSendsP1ToAlertURLWithOpenUrlAction(t *testing.T) {
 	main, mainPosted := capture(t)
 	defer main.Close()
@@ -183,7 +183,7 @@ func bodyText(card map[string]any) string {
 	return b.String()
 }
 
-// Scenario: Bez alert URL jde P1 na hlavní URL (fallback).
+// Without an alert URL a P1 falls back to the main URL.
 func TestRenderFallsBackToMainURLWithoutAlertURL(t *testing.T) {
 	main, mainPosted := capture(t)
 	defer main.Close()
@@ -197,7 +197,7 @@ func TestRenderFallsBackToMainURLWithoutAlertURL(t *testing.T) {
 	}
 }
 
-// Scenario: Chybějící hlavní URL env selná na startu.
+// A missing main URL env var fails at startup.
 func TestNewRequiresMainURL(t *testing.T) {
 	_, err := New(config.TeamsOutput{URLEnv: "TEAMS_URL"}, Settings{}, nil, nil)
 	if err == nil {
@@ -208,7 +208,7 @@ func TestNewRequiresMainURL(t *testing.T) {
 	}
 }
 
-// Scenario: Trvalá chyba Teams endpointu shodí běh.
+// A Teams endpoint that keeps failing fails the run.
 func TestRenderFailsAfterRetriesExhausted(t *testing.T) {
 	var calls int
 	var mu sync.Mutex

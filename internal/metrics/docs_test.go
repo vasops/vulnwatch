@@ -42,15 +42,11 @@ func TestOutputsDocsMetricRows(t *testing.T) {
 	}
 }
 
-// The dashboards' descriptions and the alert table mention the new panel,
-// column and alert.
-func TestDocsDescribePublicExploit(t *testing.T) {
-	for _, f := range [][]string{{"docs", "outputs.md"}, {"charts", "vulnwatch", "README.md"}} {
-		doc := readRepo(t, f...)
-		if !strings.Contains(strings.ToLower(doc), "public exploit") {
-			t.Errorf("%s does not mention public exploits", filepath.Join(f...))
-		}
-	}
+// The chart README's alert table mentions the exploit alert. A bare
+// "does the word appear anywhere" check is deliberately not made here: it
+// passes on a README saying the feature was removed. The metric rows in
+// docs/outputs.md are checked above, per row.
+func TestChartReadmeDescribesTheExploitAlert(t *testing.T) {
 	vals := readRepo(t, "charts", "vulnwatch", "README.md")
 	for _, l := range strings.Split(vals, "\n") {
 		if strings.Contains(l, "`metrics.prometheusRule.findingAlerts`") && !strings.Contains(l, "exploit") {

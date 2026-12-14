@@ -102,10 +102,11 @@ func TestDedup(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			for i := range tt.in {
-				tt.in[i].Canonicalize()
+			in := slices.Clone(tt.in) // Canonicalize mutates; keep the table reusable
+			for i := range in {
+				in[i].Canonicalize()
 			}
-			out := Dedup(tt.in)
+			out := Dedup(in)
 			var ids []string
 			for _, f := range out {
 				ids = append(ids, f.ID)

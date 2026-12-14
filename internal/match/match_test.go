@@ -38,9 +38,11 @@ func TestParseVersion(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			want, _ := ParseVersion(tt.want)
-			if !v.Equal(want) {
-				t.Fatalf("got %s want %s", v, tt.want)
+			// Compared as text, not by round-tripping tt.want through
+			// ParseVersion: that would normalise both sides identically and
+			// could not catch a normalisation bug.
+			if got := v.String(); got != tt.want {
+				t.Fatalf("got %s want %s", got, tt.want)
 			}
 		})
 	}
