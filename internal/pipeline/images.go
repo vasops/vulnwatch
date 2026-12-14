@@ -25,15 +25,18 @@ type imageState struct {
 }
 
 func newImageState(srcs []sources.Source, warnings []string) imageState {
-	st := imageState{seen: map[string]bool{}}
+	st := imageState{seen: map[string]bool{}, ok: true}
+	found := false
 	for _, s := range srcs {
 		is, ok := s.(imageSource)
 		if !ok {
 			continue
 		}
-		st.ok = !slices.ContainsFunc(warnings, func(w string) bool { return strings.HasPrefix(w, s.Name()+"/") })
-		st.unmatched = is.UnmatchedImages()
+		found = true
+		st.ok = st.ok && !slices.ContainsFunc(warnings, func(w string) bool { return strings.HasPrefix(w, s.Name()+"/") })
+		st.unmatched = append(st.unmatched, is.UnmatchedImages()...)
 	}
+	st.ok = st.ok && found // no image source: nothing answered
 	return st
 }
 

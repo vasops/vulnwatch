@@ -52,19 +52,16 @@ func testClient(t *testing.T) *httpx.Client {
 	return httpx.New(config.HTTP{Retries: 1, RetryBackoff: config.Duration(time.Millisecond), Timeout: config.Duration(5 * time.Second)}, "test", slog.New(slog.NewTextHandler(io.Discard, nil)))
 }
 
-// pointAtTestServer redirects the package-level, otherwise-hardcoded
-// enqueue URL at srv for the duration of one test.
-func pointAtTestServer(t *testing.T, srv *httptest.Server) {
+// pointAtTestServer redirects one Output's enqueue URL at srv.
+func pointAtTestServer(t *testing.T, o *Output, srv *httptest.Server) {
 	t.Helper()
-	orig := enqueueURL
 	// Keep the path: the request the tests exercise must be the one
 	// PagerDuty receives, enqueue endpoint included.
-	path, ok := strings.CutPrefix(orig, "https://events.pagerduty.com")
+	path, ok := strings.CutPrefix(enqueueURL, "https://events.pagerduty.com")
 	if !ok || path != "/v2/enqueue" {
-		t.Fatalf("enqueue URL is %q, want PagerDuty's /v2/enqueue endpoint", orig)
+		t.Fatalf("enqueue URL is %q, want PagerDuty's /v2/enqueue endpoint", enqueueURL)
 	}
-	enqueueURL = srv.URL + path
-	t.Cleanup(func() { enqueueURL = orig })
+	o.url = srv.URL + path
 }
 
 func newOutput(t *testing.T, routingKey string, client *httpx.Client, log *slog.Logger) *Output {
@@ -109,12 +106,12 @@ func twoNonP1FindingsReport() report.Report {
 	}, entries)
 }
 
-// Scenario: Nový P1 nález spustí PagerDuty event.
+// A new P1 finding triggers a PagerDuty event.
 func TestRenderTriggersEventForNewP1Finding(t *testing.T) {
 	srv, posted := capture(t)
 	defer srv.Close()
-	pointAtTestServer(t, srv)
 	o := newOutput(t, "R0UT1NGKEY", testClient(t), nil)
+	pointAtTestServer(t, o, srv)
 	rep := reporttest.Sample()
 	wantID := rep.Items()[0].ID // the one new P1 finding in the sample report
 	if rep.Items()[0].Priority != "P1" {
@@ -153,13 +150,13 @@ func TestRenderTriggersEventForNewP1Finding(t *testing.T) {
 	}
 }
 
-// Scenario: A P1 a full-history check found for the first time (a new
-// tenant, a lost state) pages too, like it does on slack, webhook and teams.
+// A P1 that a full-history check found for the first time (a new tenant, a
+// lost state) pages too, like it does on slack, webhook and teams.
 func TestRenderTriggersEventForFullHistoryP1(t *testing.T) {
 	srv, posted := capture(t)
 	defer srv.Close()
-	pointAtTestServer(t, srv)
 	o := newOutput(t, "R0UT1NGKEY", testClient(t), nil)
+	pointAtTestServer(t, o, srv)
 	rep := reporttest.Sample()
 	if rep.Open[0].Priority != "P1" || rep.Open[0].FirstSeen {
 		t.Fatalf("fixture precondition: want a not-yet-seen open P1 first, got %+v", rep.Open[0])
@@ -187,12 +184,12 @@ func TestRenderTriggersEventForFullHistoryP1(t *testing.T) {
 	}
 }
 
-// Scenario: Non-P1 nálezy negenerují žádný event.
+// Findings below P1 generate no event.
 func TestRenderSendsNoEventForNonP1Findings(t *testing.T) {
 	srv, posted := capture(t)
 	defer srv.Close()
-	pointAtTestServer(t, srv)
 	o := newOutput(t, "R0UT1NGKEY", testClient(t), nil)
+	pointAtTestServer(t, o, srv)
 	rep := twoNonP1FindingsReport()
 	for _, it := range rep.Items() {
 		if it.Priority == "P1" {
@@ -207,7 +204,7 @@ func TestRenderSendsNoEventForNonP1Findings(t *testing.T) {
 	}
 }
 
-// Scenario: Chybějící routing key selhává na startu.
+// A missing routing key fails at startup.
 func TestNewRequiresRoutingKey(t *testing.T) {
 	_, err := New(config.PagerDutyOutput{RoutingKeyEnv: "PAGERDUTY_ROUTING_KEY"}, Settings{}, nil, nil)
 	if err == nil {
@@ -218,29 +215,30 @@ func TestNewRequiresRoutingKey(t *testing.T) {
 	}
 }
 
-// Scenario: PagerDuty odmítne event (400) shodí běh.
+// A rejected event (400) fails the run.
 func TestRenderFailsWhenPagerDutyRejectsEvent(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
 		io.WriteString(w, `{"status":"invalid event","message":"Event object is invalid"}`)
 	}))
 	defer srv.Close()
-	pointAtTestServer(t, srv)
 	o := newOutput(t, "R0UT1NGKEY", testClient(t), nil)
+	pointAtTestServer(t, o, srv)
 	if err := o.Render(context.Background(), reporttest.Sample()); err == nil {
 		t.Fatal("want an error when PagerDuty rejects the event with 400")
 	}
 }
 
-// DoD: Routing key se nikdy neobjeví v logu.
+// The routing key authenticates to PagerDuty and travels in the body, so it
+// must never reach a log line, at any level.
 func TestRoutingKeyNeverLogged(t *testing.T) {
 	srv, _ := capture(t)
 	defer srv.Close()
-	pointAtTestServer(t, srv)
 	const secretKey = "R0UT1NG-SUPER-SECRET-KEY"
 	var buf bytes.Buffer
 	log := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	o := newOutput(t, secretKey, testClient(t), log)
+	pointAtTestServer(t, o, srv)
 	if err := o.Render(context.Background(), reporttest.Sample()); err != nil {
 		t.Fatal(err)
 	}
@@ -249,7 +247,7 @@ func TestRoutingKeyNeverLogged(t *testing.T) {
 	}
 }
 
-// Scenario: Without a client a real run would panic in post(), so New
+// Without a client a real run would panic in post(), so New
 // refuses it; a dry run never posts and is allowed to go without one.
 func TestNewRequiresClientOutsideDryRun(t *testing.T) {
 	cfg := config.PagerDutyOutput{RoutingKeyEnv: "PAGERDUTY_ROUTING_KEY"}

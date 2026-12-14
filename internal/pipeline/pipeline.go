@@ -1404,7 +1404,16 @@ func fingerprintAt(p catalog.Product, trivyOn bool, matching int) string {
 		OS         *config.StackOS `json:",omitempty"`
 		Matching   int             `json:",omitempty"` // 0: baselines from before v0.12.0
 	}{p.Constraint.String(), p.Entry, trivyOn && len(p.Entry.Images) > 0, p.OS, matching}
-	b, _ := json.Marshal(v)
+	b, err := json.Marshal(v)
+	if err != nil {
+		// Unreachable for these types. The point of handling it is that the
+		// old `b, _ :=` left b nil, giving every product the same
+		// fingerprint: every baseline would then read as unchanged and all
+		// full-history re-checks would be suppressed, silently and for
+		// good. Keyed by product instead, so a failure errs towards
+		// re-checking rather than towards hiding.
+		b = []byte("fingerprint error " + p.Key() + ": " + err.Error())
+	}
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
 }

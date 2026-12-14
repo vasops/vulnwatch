@@ -393,7 +393,7 @@ func (s *Store) PruneBaselines(ctx context.Context, keep []string) ([]string, er
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }() // after Commit it does nothing
 	for _, p := range gone {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM baseline WHERE product = ?`, p); err != nil {
 			return nil, err
@@ -500,7 +500,7 @@ func (s *Store) CommitRun(ctx context.Context, at time.Time, c RunCommit) error 
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }() // after Commit it does nothing
 	ts := at.UTC().Format(time.RFC3339Nano)
 	recs, baselines, setLastSuccess, windows := c.Records, c.Baselines, c.LastSuccess, c.Windows
 	for _, r := range recs {

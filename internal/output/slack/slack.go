@@ -744,7 +744,7 @@ func alertCard(c card, dash string, maxText int) []slack.Block {
 	switch {
 	case len(c.fixed) > 0:
 		fixed = fixedIn(c.constraint, c.fixed)
-	case c.imageOnly && c.packages[0].Fixed != "":
+	case c.imageOnly && len(c.packages) > 0 && c.packages[0].Fixed != "":
 		fixed = c.packages[0].Name + " " + c.packages[0].Fixed
 	}
 	var exploit []string

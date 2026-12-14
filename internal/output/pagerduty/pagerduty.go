@@ -19,10 +19,10 @@ import (
 	"github.com/vasops/vulnwatch/internal/textx"
 )
 
-// enqueueURL is PagerDuty's fixed Events API v2 endpoint. It is a var only
-// so tests can redirect it to an httptest.Server; nothing in config, the
-// CLI or the environment can change it.
-var enqueueURL = "https://events.pagerduty.com/v2/enqueue"
+// enqueueURL is PagerDuty's fixed Events API v2 endpoint. Nothing in the
+// config, the CLI or the environment changes it; it is a field on Output so
+// a test can point one instance at an httptest.Server.
+const enqueueURL = "https://events.pagerduty.com/v2/enqueue"
 
 // maxSummary is the Events API v2 limit on payload.summary. Over it the
 // event is rejected, which fails the run, leaves the state unwritten and
@@ -32,6 +32,7 @@ const maxSummary = 1024
 
 type Output struct {
 	client     *httpx.Client
+	url        string
 	routingKey string
 	dryRun     bool
 	log        *slog.Logger
@@ -73,7 +74,7 @@ func New(cfg config.PagerDutyOutput, s Settings, client *httpx.Client, log *slog
 	if client == nil && !s.DryRun {
 		return nil, errors.New("pagerduty output needs an HTTP client outside a dry run")
 	}
-	return &Output{client: client, routingKey: s.RoutingKey, dryRun: s.DryRun, log: log}, nil
+	return &Output{client: client, url: enqueueURL, routingKey: s.RoutingKey, dryRun: s.DryRun, log: log}, nil
 }
 
 func (o *Output) Name() string { return "pagerduty" }
@@ -129,7 +130,7 @@ func (o *Output) post(ctx context.Context, ev event) error {
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, enqueueURL, bytes.NewReader(b))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, o.url, bytes.NewReader(b))
 	if err != nil {
 		return err
 	}
