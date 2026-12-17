@@ -470,7 +470,7 @@ func TestGuardFloorsActiveExploitation(t *testing.T) {
 // TestAnthropicCompleter checks the request shape against a fake Messages API.
 func TestAnthropicCompleter(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/v1/messages" || r.Header.Get("X-Api-Key") != "sk-test" {
+		if r.URL.Path != "/v1/messages" || r.Header.Get("Authorization") != "Bearer sk-test" {
 			t.Errorf("%s %v", r.URL.Path, r.Header)
 		}
 		var body map[string]any
