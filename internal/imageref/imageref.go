@@ -23,12 +23,12 @@ func Parse(s string) Ref {
 	var r Ref
 	s = strings.TrimSpace(s)
 	s, r.Digest, _ = strings.Cut(s, "@")
-	s = strings.TrimSpace(s)
+	s, r.Digest = strings.TrimSpace(s), strings.TrimSpace(r.Digest)
 	// The tag starts at the first colon of the last segment, so the path
 	// never keeps one and String() parses back to the same reference.
 	slash := strings.LastIndex(s, "/")
 	if i := strings.Index(s[slash+1:], ":"); i >= 0 {
-		s, r.Tag = strings.TrimSpace(s[:slash+1+i]), s[slash+2+i:]
+		s, r.Tag = strings.TrimSpace(s[:slash+1+i]), strings.TrimSpace(s[slash+2+i:])
 	}
 	first, rest, found := strings.Cut(s, "/")
 	if found && (strings.ContainsAny(first, ".:") || first == "localhost") {
