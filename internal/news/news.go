@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mmcdole/gofeed"
+	"github.com/mmcdole/gofeed/v2"
 
 	"github.com/vasops/vulnwatch/internal/config"
 	"github.com/vasops/vulnwatch/internal/finding"

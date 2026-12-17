@@ -9,7 +9,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/mmcdole/gofeed"
+	"github.com/mmcdole/gofeed/v2"
 
 	"github.com/vasops/vulnwatch/internal/finding"
 	"github.com/vasops/vulnwatch/internal/httpx"
