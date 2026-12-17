@@ -20,8 +20,8 @@ func FuzzParse(f *testing.F) {
 		if r.Registry == "" {
 			t.Fatalf("Parse(%q) left the registry empty", s)
 		}
-		if strings.Contains(r.Path, " ") != strings.Contains(strings.TrimSpace(s), " ") {
-			t.Fatalf("Parse(%q) invented or lost whitespace in path %q", s, r.Path)
+		if strings.Contains(r.Registry+r.Path+r.Tag+r.Digest, " ") && !strings.Contains(s, " ") {
+			t.Fatalf("Parse(%q) = %+v invented whitespace", s, r)
 		}
 		again := Parse(r.String())
 		if again.Registry != r.Registry || again.Path != r.Path || again.Tag != r.Tag {
