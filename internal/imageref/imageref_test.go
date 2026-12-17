@@ -14,6 +14,7 @@ func TestParse(t *testing.T) {
 		{"localhost:5000/app", Ref{"localhost:5000", "app", "", ""}},
 		{"docker.io/library/nginx@sha256:abc", Ref{"docker.io", "library/nginx", "", "sha256:abc"}},
 		{"index.docker.io/Grafana/grafana:12.0.0", Ref{"docker.io", "grafana/grafana", "12.0.0", ""}},
+		{"postgres : 17.4 @ sha256:abc", Ref{"docker.io", "library/postgres", "17.4", "sha256:abc"}},
 	}
 	for _, c := range cases {
 		if got := Parse(c.in); got != c.want {
