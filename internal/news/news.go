@@ -6,6 +6,7 @@
 package news
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"html"
@@ -15,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mmcdole/gofeed"
+	"github.com/mmcdole/gofeed/v2"
 
 	"github.com/vasops/vulnwatch/internal/config"
 	"github.com/vasops/vulnwatch/internal/finding"
@@ -83,14 +84,14 @@ func Fetch(ctx context.Context, c *httpx.Client, f config.NewsFeed) ([]Item, err
 }
 
 func parseRSS(body []byte, f config.NewsFeed) ([]Item, error) {
-	feed, err := gofeed.NewParser().ParseString(string(body))
+	feed, err := gofeed.NewParser(gofeed.WithMaxDocumentSize(-1)).Parse(bytes.NewReader(body))
 	if err != nil {
 		return nil, fmt.Errorf("parse feed: %w", err)
 	}
 	var out []Item
 	for _, it := range feed.Items {
 		link := absolute(f.URL, it.Link)
-		id := it.GUID
+		id := it.ID
 		if id == "" {
 			id = link
 		}
@@ -98,12 +99,8 @@ func parseRSS(body []byte, f config.NewsFeed) ([]Item, error) {
 		if id == "" || title == "" {
 			continue
 		}
-		var published time.Time
-		if it.PublishedParsed != nil {
-			published = *it.PublishedParsed
-		}
 		out = append(out, Item{
-			Feed: f.Name, ID: id, Title: title, Link: link, Published: published,
+			Feed: f.Name, ID: id, Title: title, Link: link, Published: it.Published,
 			CVEs: finding.ExtractCVEs(title + " " + sources.StripHTML(it.Description+" "+it.Content)),
 		})
 	}
