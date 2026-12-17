@@ -28,7 +28,8 @@ func (s *Source) Name() string { return Name }
 
 func (s *Source) Fetch(ctx context.Context, sel sources.Selector, since time.Time) ([]finding.Finding, error) {
 	var out []finding.Finding
-	parser := gofeed.NewParser() // one per Fetch, not one per feed
+	// httpx already caps the response at http.max_response_bytes.
+	parser := gofeed.NewParser(gofeed.WithMaxDocumentSize(-1))
 	for _, feedURL := range sel.Entry.RSS {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, feedURL, nil)
 		if err != nil {
@@ -52,14 +53,10 @@ func (s *Source) Fetch(ctx context.Context, sel sources.Selector, since time.Tim
 	return out, nil
 }
 
-func toFinding(product string, it *gofeed.Item, since time.Time) (finding.Finding, bool) {
-	var published, changed time.Time
-	if it.PublishedParsed != nil {
-		published = *it.PublishedParsed
-	}
-	changed = published
-	if it.UpdatedParsed != nil && it.UpdatedParsed.After(changed) {
-		changed = *it.UpdatedParsed
+func toFinding(product string, it gofeed.Item, since time.Time) (finding.Finding, bool) {
+	published, changed := it.Published, it.Published
+	if it.Updated.After(changed) {
+		changed = it.Updated
 	}
 	if changed.IsZero() || changed.Before(since) {
 		return finding.Finding{}, false
@@ -67,7 +64,7 @@ func toFinding(product string, it *gofeed.Item, since time.Time) (finding.Findin
 	text := sources.StripHTML(it.Description + " " + it.Content)
 	id := it.Link
 	if id == "" {
-		id = it.GUID
+		id = it.ID
 	}
 	f := finding.Finding{
 		ID:          id,
