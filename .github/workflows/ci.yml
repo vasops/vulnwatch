@@ -26,7 +26,7 @@ env:
 
 jobs:
   lint:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -38,7 +38,7 @@ jobs:
       - run: make lint
 
   lint-chart:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     container: alpine/helm:4.3.3@sha256:7a67b35df96f2ebc295072d4748a82853224c8ea70eed5aaddc107482d0589ba
     steps:
@@ -65,7 +65,7 @@ jobs:
           sh charts/vulnwatch/ci/check-cilium-egress.sh
 
   lint-workflows:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -77,7 +77,7 @@ jobs:
       - run: make actionlint
 
   test:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -100,7 +100,7 @@ jobs:
   # until a run shows the runner's kernel and seccomp profile allow Landlock
   # (it fails with ABI 0 otherwise); then drop continue-on-error.
   test-landlock:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     continue-on-error: true
     env:
@@ -117,7 +117,7 @@ jobs:
   # Known vulnerabilities in code vulnwatch actually calls. Blocking; the
   # scheduled workflow runs it too: new advisories appear without code changes.
   govulncheck:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -131,7 +131,7 @@ jobs:
   # Fails when the binary gains a capability (exec, network, files, unsafe, ...)
   # docs/capslock-baseline.json doesn't have. After review: make capslock-baseline.
   capslock:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -143,7 +143,7 @@ jobs:
       - run: make capslock
 
   trivy:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     container: aquasec/trivy:0.77.0
     steps:
@@ -173,7 +173,7 @@ jobs:
   # bump: vX.Y.Z-rc.N is tagged while the file says vX.Y.Z-dev.
   version:
     if: github.event_name == 'push' && github.repository == 'vasops/vulnwatch'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: read
@@ -226,7 +226,7 @@ jobs:
   # CLI binaries for laptops (<version>-dev.<sha> on main, vX.Y.Z on tags).
   binaries:
     needs: [version]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     strategy:
       matrix:
@@ -269,7 +269,7 @@ jobs:
   # ---------------------------------------------------------------------------
   image:
     needs: [version, lint, lint-chart, lint-workflows, test, govulncheck, capslock, trivy]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -307,7 +307,7 @@ jobs:
   push-image:
     needs: [image, scan-image]
     if: github.ref_type == 'tag'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: read
@@ -353,7 +353,7 @@ jobs:
   sbom-image:
     needs: [push-image]
     if: github.ref_type == 'tag'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     container: aquasec/trivy:0.77.0
     permissions:
@@ -377,7 +377,7 @@ jobs:
   # release-chart needs it, so a vulnerable image never gets a chart.
   scan-image:
     needs: [image]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     container: aquasec/trivy:0.77.0
     permissions:
@@ -395,7 +395,7 @@ jobs:
   sign-image:
     needs: [push-image, sbom-image, scan-image]
     if: github.ref_type == 'tag'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: read
@@ -428,7 +428,7 @@ jobs:
   release-chart:
     needs: [push-image, scan-image, lint-chart, lint-workflows]
     if: github.ref_type == 'tag'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     container: alpine/helm:4.3.3@sha256:7a67b35df96f2ebc295072d4748a82853224c8ea70eed5aaddc107482d0589ba
     permissions:
@@ -476,7 +476,7 @@ jobs:
   sign-chart:
     needs: [release-chart]
     if: github.ref_type == 'tag'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: read
@@ -499,7 +499,7 @@ jobs:
   release:
     needs: [binaries, sbom-image, sign-image, sign-chart]
     if: github.ref_type == 'tag'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: write
